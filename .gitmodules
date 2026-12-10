@@ -16,3 +16,6 @@
 [submodule "external/cores/gwenesis"]
 	path = external/cores/gwenesis
 	url = https://github.com/retropico-dev/gwenesis.git
+[submodule "external/cores/mdpico"]
+	path = external/cores/mdpico
+	url = git@github.com:retropico-dev/picomd.git

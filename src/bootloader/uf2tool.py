@@ -25,6 +25,9 @@ def auto_int(x):
     return int(x, 0)
 
 # Pad to the next multiple of 4096
+pad_family = FAMILY_ID_RP2040
+
+
 def pad(start, end, buf):
     blocks = 0;
 
@@ -37,7 +40,7 @@ def pad(start, end, buf):
                   length,
                   0,                    # Block number - will be updated later
                   0,                    # Numblocks - will be updated lated
-                  FAMILY_ID_RP2040
+                  pad_family            # same family as the image (rp2040 / rp2350)
                   )
 
         buf.extend(struct.pack(b"<IIIIIIII", *header))
@@ -58,6 +61,24 @@ def updateBuf(buf):
         ptr = blockno * 512
         struct.pack_into(b"<II", buf, ptr + 20, curblock, numblocks)
         curblock += 1
+
+# RP2350 UF2s (picotool) start with a separate 2-block sequence of the "absolute" family (RP2350-E10
+# erratum workaround). It is not part of the image: split it off, it is put back once in front.
+FAMILY_ID_ABSOLUTE = 0xe48bff57
+FAMILY_IDS_IMAGE = (0xe48bff56, 0xe48bff59, 0xe48bff5a, 0xe48bff5b)   # rp2040, rp2350 arm-s/riscv/arm-ns
+
+
+def split_absolute(buf):
+    absolute, image = bytearray(), bytearray()
+    for ptr in range(0, len(buf), 512):
+        block = buf[ptr:ptr + 512]
+        flags, family = struct.unpack_from(b"<I", block, 8)[0], struct.unpack_from(b"<I", block, 28)[0]
+        if (flags & 0x2000) and family == FAMILY_ID_ABSOLUTE:
+            absolute.extend(block)
+        else:
+            image.extend(block)
+    return absolute, image
+
 
 # Check the uf2 file passed in buf is valid and contiguous
 def check_uf2(start, buf):
@@ -90,7 +111,9 @@ def check_uf2(start, buf):
 
         newaddr = hd[3]
         if (hd[2] & 0x2000):
-            assert hd[7] == FAMILY_ID_RP2040
+            assert hd[7] in FAMILY_IDS_IMAGE, f"Unknown family 0x{hd[7]:08x} at {ptr}"
+            global pad_family
+            pad_family = hd[7]
 
         padding = newaddr - curaddr
         assert padding >= 0, f"Address jumps backwards at {ptr}. Start is 0x{newaddr:08x}, expected 0x{curaddr:08x}"   # not UF2 requirement
@@ -112,6 +135,7 @@ def check_uf2(start, buf):
 
 def process(start, infiles, outfile):
     data = bytearray()
+    absolute = bytearray()
     block = 0
     curaddr = start
 
@@ -120,6 +144,9 @@ def process(start, infiles, outfile):
             try:
 
                 buf = f.read()
+                abs_blocks, buf = split_absolute(buf)
+                if not absolute:
+                    absolute = abs_blocks
                 curaddr, blocks, buf = check_uf2(curaddr, buf)
                 data.extend(buf)
 
@@ -144,7 +171,7 @@ def process(start, infiles, outfile):
             exit(1)
 
         with open(outfile, mode='wb') as output:
-            output.write(data)
+            output.write(absolute + data)
             print(f"Written {outfile}")
 
 

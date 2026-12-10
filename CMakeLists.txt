@@ -2,6 +2,10 @@ cmake_minimum_required(VERSION 3.10)
 #set(CMAKE_VERBOSE_MAKEFILE ON CACHE BOOL "ON")
 
 if (NOT PLATFORM_LINUX)
+    # default board (v1.1 rev), before the SDK import picks its own default ("pico")
+    if (NOT PICO_BOARD)
+        set(PICO_BOARD "waveshare_rp2040_plus_16mb" CACHE STRING "" FORCE)
+    endif ()
     include(${CMAKE_SOURCE_DIR}/external/misc/libpico2d/src/platforms/pico/cmake/pico_sdk_import.cmake)
 endif ()
 
@@ -55,8 +59,14 @@ add_subdirectory(src/cores/Peanut-GB)
 # microboy-sms (smsplus core)
 add_subdirectory(src/cores/smsplus)
 
-# microboy-genesis (gwenesis core)
-add_subdirectory(src/cores/gwenesis)
+# microboy-genesis (gwenesis core, wip, superseded by retropico-md): its buffers need more RAM
+# than the RP2040 has, and it has no bootloader slot (it reused the gb one): standalone builds only
+if (PLATFORM_LINUX OR (NOT PICO_USE_BOOTLOADER AND (PICO_PSRAM OR NOT PICO_PLATFORM STREQUAL "rp2040")))
+    add_subdirectory(src/cores/gwenesis)
+endif ()
+
+# retropico-md (mdpico core)
+add_subdirectory(src/cores/mdpico)
 
 # microboy-sameboy (SameBoy core, wip)
 #add_subdirectory(src/cores/SameBoy)

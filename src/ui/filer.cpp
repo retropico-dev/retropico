@@ -184,6 +184,8 @@ bool Filer::onInput(const uint16_t &buttons) {
                 strcpy(magic, "NES");
             } else if (m_core == Core::Type::Gb) {
                 strcpy(magic, "GB");
+            } else if (m_core == Core::Type::Genesis) {
+                strcpy(magic, "MD");
             } else {
                 strcpy(magic, "SMS");
             }

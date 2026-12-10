@@ -36,7 +36,7 @@ Menu::Menu(const Utility::Vec2i &pos, const Utility::Vec2i &size) : Rectangle(po
     Menu::setOutlineColor(Red);
     Menu::setOutlineThickness(1);
 
-    auto h = static_cast<int16_t>(Menu::getSize().y / 4);
+    auto h = static_cast<int16_t>(Menu::getSize().y / 5);
     auto line = new MenuLine({0, 0, static_cast<int16_t>(Menu::getSize().x - 1), h},
                              Io::File("res:/romfs/nes.bmp"), "NES");
     line->setColor(Red);
@@ -56,6 +56,11 @@ Menu::Menu(const Utility::Vec2i &pos, const Utility::Vec2i &size) : Rectangle(po
 
     line = new MenuLine({0, static_cast<int16_t>(h * 3 - 1), static_cast<int16_t>(Menu::getSize().x - 1), h},
                         Io::File("res:/romfs/gamegear.bmp"), "GAMEGEAR");
+    m_lines.emplace_back(line);
+    Menu::add(line);
+
+    line = new MenuLine({0, static_cast<int16_t>(h * 4 - 1), static_cast<int16_t>(Menu::getSize().x - 1), h},
+                        Io::File("res:/romfs/megadrive.bmp"), "GENESIS");
     m_lines.emplace_back(line);
     Menu::add(line);
 
@@ -123,6 +128,10 @@ void Menu::refresh() const {
         Ui::getInstance()->getFiler()->setVisibility(Visibility::Visible);
         Ui::getInstance()->getSettings()->setVisibility(Visibility::Hidden);
         Ui::getInstance()->getFiler()->setCore(Core::Gg);
+    } else if (m_line_index == 4) {
+        Ui::getInstance()->getFiler()->setVisibility(Visibility::Visible);
+        Ui::getInstance()->getSettings()->setVisibility(Visibility::Hidden);
+        Ui::getInstance()->getFiler()->setCore(Core::Genesis);
     }
     /*
     } else {

@@ -67,14 +67,10 @@ Ui::Ui(Platform *p) : Rectangle({1, 1},
     // create needed directories
     printf("Ui::Ui: creating needed directories\r\n");
     if (!Io::directoryExists("flash:/rom/")) Io::create("flash:/rom/");
-    if (!Io::directoryExists(Core::getRomsPath(Core::Type::Nes))) Io::create(Core::getRomsPath(Core::Type::Nes));
-    if (!Io::directoryExists(Core::getRomsPath(Core::Type::Gb))) Io::create(Core::getRomsPath(Core::Type::Gb));
-    if (!Io::directoryExists(Core::getRomsPath(Core::Type::Sms))) Io::create(Core::getRomsPath(Core::Type::Sms));
-    if (!Io::directoryExists(Core::getRomsPath(Core::Type::Gg))) Io::create(Core::getRomsPath(Core::Type::Gg));
-    if (!Io::directoryExists(Core::getSavesPath(Core::Type::Nes))) Io::create(Core::getSavesPath(Core::Type::Nes));
-    if (!Io::directoryExists(Core::getSavesPath(Core::Type::Gb))) Io::create(Core::getSavesPath(Core::Type::Gb));
-    if (!Io::directoryExists(Core::getSavesPath(Core::Type::Sms))) Io::create(Core::getSavesPath(Core::Type::Sms));
-    if (!Io::directoryExists(Core::getSavesPath(Core::Type::Gg))) Io::create(Core::getSavesPath(Core::Type::Gg));
+    for (int core = Core::Type::Nes; core <= Core::Type::Genesis; core++) {
+        if (!Io::directoryExists(Core::getRomsPath(core))) Io::create(Core::getRomsPath(core));
+        if (!Io::directoryExists(Core::getSavesPath(core))) Io::create(Core::getSavesPath(core));
+    }
 
     // add filer
     p_filer = new Filer({0, 0}, {(int16_t) (Ui::getSize().x - 2), (int16_t) (Ui::getSize().y - 2)});

@@ -57,6 +57,19 @@ static Display::Settings ds{
     .bufferingMode = Display::Buffering::Double,
     .format = Display::Format::RGB565
 };
+#elif MB_MDPICO
+#ifndef DISPLAY_WIDTH
+#define DISPLAY_WIDTH 240
+#define DISPLAY_HEIGHT 240
+#endif
+// direct draw: lines are streamed to the display (cropped to its width)
+static Display::Settings ds{
+    .displaySize = {DISPLAY_WIDTH, DISPLAY_HEIGHT},
+    .renderSize = {DISPLAY_WIDTH, DISPLAY_HEIGHT},
+    .renderBounds = {0, 0, DISPLAY_WIDTH, DISPLAY_HEIGHT},
+    .bufferingMode = Display::Buffering::None,
+    .format = Display::Format::RGB565
+};
 #endif
 
 int main() {

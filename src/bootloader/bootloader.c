@@ -78,7 +78,8 @@ int startMainApplication() {
             || watchdog_hw->scratch[0] == FLASH_MAGIC_UI || watchdog_hw->scratch[0] == ~FLASH_MAGIC_UI
             || watchdog_hw->scratch[0] == FLASH_MAGIC_NES || watchdog_hw->scratch[0] == ~FLASH_MAGIC_NES
             || watchdog_hw->scratch[0] == FLASH_MAGIC_GB || watchdog_hw->scratch[0] == ~FLASH_MAGIC_GB
-            || watchdog_hw->scratch[0] == FLASH_MAGIC_SMS || watchdog_hw->scratch[0] == ~FLASH_MAGIC_SMS) {
+            || watchdog_hw->scratch[0] == FLASH_MAGIC_SMS || watchdog_hw->scratch[0] == ~FLASH_MAGIC_SMS
+            || watchdog_hw->scratch[0] == FLASH_MAGIC_MD || watchdog_hw->scratch[0] == ~FLASH_MAGIC_MD) {
             watchdog_hw->scratch[0] = 0;
         }
 
@@ -144,8 +145,10 @@ uint32_t get_core_offset() {
         return XIP_BASE + (uint32_t) &__NES_START;
     } else if (memcmp(data, "GB", 2) == 0) {
         return XIP_BASE + (uint32_t) &__GB_START;
-    } else if (memcmp(data, "SMS", 2) == 0) {
+    } else if (memcmp(data, "SMS", 3) == 0) {
         return XIP_BASE + (uint32_t) &__SMS_START;
+    } else if (memcmp(data, "MD", 3) == 0) {
+        return XIP_BASE + (uint32_t) &__MD_START;
     }
 
     return XIP_BASE + (uint32_t) &__UI_START;

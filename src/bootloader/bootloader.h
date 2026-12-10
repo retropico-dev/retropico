@@ -22,6 +22,7 @@ static const uint32_t FLASH_MAGIC_UI = 0xc5ae52a1;
 static const uint32_t FLASH_MAGIC_NES = 0xc5ae52a2;
 static const uint32_t FLASH_MAGIC_GB = 0xc5ae52a3;
 static const uint32_t FLASH_MAGIC_SMS = 0xc5ae52a4;
+static const uint32_t FLASH_MAGIC_MD = 0xc5ae52a5;
 
 static const uint32_t FLASH_APP_UPDATED = 0xe3fa4ef2; // app has been updated
 
@@ -29,6 +30,7 @@ extern void *__UI_START;
 extern void *__NES_START;
 extern void *__GB_START;
 extern void *__SMS_START;
+extern void *__MD_START;
 extern void *__FLASHLOADER_END;
 
 #ifndef __LINUX__
