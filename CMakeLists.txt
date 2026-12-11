@@ -59,12 +59,6 @@ add_subdirectory(src/cores/Peanut-GB)
 # microboy-sms (smsplus core)
 add_subdirectory(src/cores/smsplus)
 
-# microboy-genesis (gwenesis core, wip, superseded by retropico-md): its buffers need more RAM
-# than the RP2040 has, and it has no bootloader slot (it reused the gb one): standalone builds only
-if (PLATFORM_LINUX OR (NOT PICO_USE_BOOTLOADER AND (PICO_PSRAM OR NOT PICO_PLATFORM STREQUAL "rp2040")))
-    add_subdirectory(src/cores/gwenesis)
-endif ()
-
 # retropico-md (mdpico core)
 add_subdirectory(src/cores/mdpico)
 

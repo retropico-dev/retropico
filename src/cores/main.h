@@ -9,7 +9,7 @@
 #include "../bootloader/bootloader.h"
 
 #ifdef PICO_BUILD
-#if defined(MB_NES) || defined(MB_SMS) || defined (MB_GENESIS) || defined(MB_MDPICO)
+#if defined(MB_NES) || defined(MB_SMS) || defined(MB_MDPICO)
 // use direct drawing
 #undef P2DDisplay
 #define P2DDisplay PicoDisplayDirectDraw
@@ -28,9 +28,6 @@
 #elif MB_SMS
 #include "smsplus.h"
 #define MBCore SMSPlus
-#elif MB_GENESIS
-#include "gwenesis.h"
-#define MBCore Gwenesis
 #elif MB_MDPICO
 #include "mdpico.h"
 #define MBCore MDPico
