@@ -220,6 +220,47 @@ MDPico::MDPico(const Display::Settings &displaySettings) : Core(displaySettings,
     getAudio()->setup(MD_AUDIO_RATE, MD_AUDIO_MAX_FRAMES);
 }
 
+// ---- save states: streamed block by block from/to the file (no ~140 KB buffer) ----
+struct StateFile {
+    const Io::File *file;
+    uint32_t offset;
+};
+
+static int state_write(void *ctx, const void *data, uint32_t len) {
+    auto *s = static_cast<StateFile *>(ctx);
+    if (s->file->write(s->offset, len, static_cast<const char *>(data)) != (int32_t) len) return -1;
+    s->offset += len;
+    return 0;
+}
+
+static int state_read(void *ctx, void *data, uint32_t len) {
+    auto *s = static_cast<StateFile *>(ctx);
+    if (s->file->read(s->offset, len, static_cast<char *>(data)) != (int32_t) len) return -1;
+    s->offset += len;
+    return 0;
+}
+
+static void save_state(const std::string &path) {
+    const Io::File file(path, Io::File::OpenMode::Write);
+    if (!file.isOpen()) {
+        printf("MDPico: could not open %s for writing\r\n", path.c_str());
+        return;
+    }
+    StateFile s{&file, 0};
+    const int ret = md_state_save(state_write, &s);
+    printf("MDPico: %s %s (%lu bytes)\r\n", ret ? "could not save state" : "state saved to",
+           path.c_str(), (unsigned long) s.offset);
+}
+
+static void load_state(const std::string &path) {
+    const Io::File file(path);
+    if (!file.isOpen()) return;     // no state yet
+    StateFile s{&file, 0};
+    const int ret = md_state_load(state_read, &s);
+    printf("MDPico: %s %s\r\n", ret == 0 ? "state loaded from" : ret == -1
+           ? "ignoring state (other rom/version):" : "corrupt state, reset:", path.c_str());
+}
+
 bool MDPico::loadRom(const Io::File &file) {
     printf("MDPico::loadRom: %s\r\n", file.getName().c_str());
     m_romName = file.getName();
@@ -231,6 +272,9 @@ bool MDPico::loadRom(const Io::File &file) {
         printf("MDPico::loadRom: invalid rom\r\n");
         return false;
     }
+
+    // resume where the game was left (saved by close())
+    load_state(m_savePath);
 
     getDisplay()->clear();
 #ifdef PICO_BUILD
@@ -292,6 +336,7 @@ bool in_ram(MDPico::loop)() {
 void MDPico::close() {
     printf("MDPico::close()\r\n");
 #ifdef PICO_BUILD
-    core1_stop();
+    core1_stop();   // between frames, every sound line synthesized: the state is complete
 #endif
+    save_state(m_savePath);
 }
