@@ -182,6 +182,23 @@ static void core1_stop() {
     s_core1_run = false;
 }
 
+// flash writes (saves, config, "flash:" files) stop XIP: core 1 is stopped around them and
+// restarted where it was (the line queue and the sound ring are kept)
+static bool s_core1_paused;
+
+static void core1_flash_pause() {
+    s_core1_paused = s_core1_run;
+    core1_stop();
+}
+
+static void core1_flash_resume() {
+    if (!s_core1_paused) return;
+    s_core1_paused = false;
+    s_core1_run = true;
+    multicore_reset_core1();
+    multicore_launch_core1(core1_main);
+}
+
 static const md_video_t s_video = {
     .line = nullptr,
     .line_state = push_line,
@@ -309,6 +326,7 @@ bool MDPico::loadRom(const Io::File &file) {
     s_core1_run = true;
     multicore_reset_core1();
     multicore_launch_core1(core1_main);
+    io_flash_set_core1_pause(core1_flash_pause, core1_flash_resume);
 #endif
     return true;
 }
@@ -361,6 +379,7 @@ void MDPico::close() {
     printf("MDPico::close()\r\n");
 #ifdef PICO_BUILD
     core1_stop();   // between frames, every sound line synthesized: the state is complete
+    io_flash_set_core1_pause(nullptr, nullptr);
 #endif
     save_sram(m_sramPath);
     save_state(m_savePath);
