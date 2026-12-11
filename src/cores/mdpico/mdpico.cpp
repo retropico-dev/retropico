@@ -261,6 +261,28 @@ static void load_state(const std::string &path) {
            ? "ignoring state (other rom/version):" : "corrupt state, reset:", path.c_str());
 }
 
+// ---- battery SRAM (.srm: raw bytes as the 68k sees them, like other emulators) ----
+static void load_sram(const std::string &path) {
+    if (!md_cart.sram) return;
+    const Io::File file(path);
+    if (!file.isOpen()) return;
+    const int32_t n = file.read(0, md_cart.sram_size, reinterpret_cast<char *>(md_cart.sram));
+    md_cart.sram_dirty = 0;
+    printf("MDPico: sram loaded from %s (%li bytes)\r\n", path.c_str(), (long) n);
+}
+
+static void save_sram(const std::string &path) {
+    if (!md_cart.sram || !md_cart.sram_dirty) return;
+    const Io::File file(path, Io::File::OpenMode::Write);
+    if (!file.isOpen() ||
+        file.write(0, md_cart.sram_size, reinterpret_cast<const char *>(md_cart.sram)) != (int32_t) md_cart.sram_size) {
+        printf("MDPico: could not save sram to %s\r\n", path.c_str());
+        return;
+    }
+    md_cart.sram_dirty = 0;
+    printf("MDPico: sram saved to %s\r\n", path.c_str());
+}
+
 bool MDPico::loadRom(const Io::File &file) {
     printf("MDPico::loadRom: %s\r\n", file.getName().c_str());
     m_romName = file.getName();
@@ -273,7 +295,9 @@ bool MDPico::loadRom(const Io::File &file) {
         return false;
     }
 
-    // resume where the game was left (saved by close())
+    // battery saves, then resume where the game was left (both saved by close(); the state
+    // holds the SRAM too, so they agree)
+    load_sram(m_sramPath);
     load_state(m_savePath);
 
     getDisplay()->clear();
@@ -338,5 +362,6 @@ void MDPico::close() {
 #ifdef PICO_BUILD
     core1_stop();   // between frames, every sound line synthesized: the state is complete
 #endif
+    save_sram(m_sramPath);
     save_state(m_savePath);
 }
