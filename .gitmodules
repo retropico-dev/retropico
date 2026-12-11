@@ -15,4 +15,4 @@
 	url = git@github.com:retropico-dev/libpico2d.git
 [submodule "external/cores/mdpico"]
 	path = external/cores/mdpico
-	url = git@github.com:retropico-dev/picomd.git
+	url = https://github.com/retropico-dev/picomd.git
