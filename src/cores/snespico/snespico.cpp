@@ -41,23 +41,14 @@ static void in_ram(on_audio)(const int16_t *lr, int frames) {
 }
 
 #ifdef PICO_BUILD
-static uint16_t s_q_line[PPU_RING];
-static volatile uint32_t s_q_write, s_q_read;       // s_q_write: core 0 only, s_q_read: core 1 only
+// two-core line pipeline (snespico core/ppu.c): core 0 queues lines and draws queued ones while it
+// would otherwise wait; core 1 draws them too and sends finished lines to the display in order
 static volatile bool s_core1_run;
 static uint16_t __attribute__((aligned(4))) s_lines[2][SN_W];
 static int s_buf;
 
-static void in_ram(post_line)(int line) {
-    while (s_q_write - s_q_read >= PPU_RING - 1) tight_loop_contents();
-    s_q_line[s_q_write % PPU_RING] = (uint16_t) line;
-    __dmb();
-    s_q_write = s_q_write + 1;
-    __sev();
-}
-
-static void in_ram(mem_sync)() {
-    while (s_q_write != s_q_read) tight_loop_contents();
-}
+static void in_ram(pipe_wake)() { __sev(); }
+static void in_ram(pipe_wait)() { __wfe(); }
 
 // core 1: one drawn line
 static void in_ram(on_line)(int y, const uint16_t *px) {
@@ -78,14 +69,7 @@ static void in_ram(on_line)(int y, const uint16_t *px) {
 
 static void in_ram(core1_main)() {
     while (s_core1_run) {
-        if (s_q_read == s_q_write) {
-            __wfe();
-            continue;
-        }
-        __dmb();
-        ppu_render_posted(s_q_line[s_q_read % PPU_RING]);
-        __dmb();
-        s_q_read = s_q_read + 1;
+        if (!ppu_pipe_step()) __wfe();
     }
     s_core->getDisplay()->flush();
     s_core1_run = true;     // acknowledge the stop
@@ -94,6 +78,7 @@ static void in_ram(core1_main)() {
 
 static void core1_stop() {
     if (!s_core1_run) return;
+    ppu_pipe_flush();       // every queued line drawn and sent
     s_core1_run = false;
     __sev();
     while (!s_core1_run) tight_loop_contents();
@@ -161,8 +146,7 @@ bool SNESPico::loadRom(const Io::File &file) {
     sn_video_line = on_line;
     sn_audio_out = on_audio;
 #ifdef PICO_BUILD
-    ppu_line_post = post_line;
-    ppu_mem_sync = mem_sync;
+    ppu_pipe_start(pipe_wake, pipe_wait);
 #endif
     const auto rom = reinterpret_cast<const uint8_t *>(file.getPtr());
     if (!rom || sn_load(rom, file.getLength()) < 0) {
