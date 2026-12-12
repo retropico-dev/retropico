@@ -69,7 +69,10 @@ static void in_ram(on_line)(int y, const uint16_t *px) {
     }
     uint16_t *dst = s_lines[s_buf];
     s_buf ^= 1;
-    memcpy(dst, px + s_crop, (size_t) s_line_w * 2);     // the other buffer may still be on the wire
+    // the other buffer may still be on the wire; word copy (memcpy lives in flash)
+    const auto *src = reinterpret_cast<const uint32_t *>(px + s_crop);
+    auto *d = reinterpret_cast<uint32_t *>(dst);
+    for (int i = 0; i < s_line_w / 2; i++) d[i] = src[i];
     display->put(dst, (uint32_t) s_line_w);
 }
 
