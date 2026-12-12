@@ -191,12 +191,16 @@ bool in_ram(SNESPico::loop)() {
 
     s_audio_frames = 0;
 #ifdef PICO_BUILD
-    // auto frameskip: skip the next render when emulation alone was too slow
-    static bool late;
-    sn.skip_render = late && !sn.skip_render;
+    // auto frameskip: skip the next render only once emulation has fallen more than half a frame
+    // behind real time; frames faster than real time pay the lag back first (the audio buffer
+    // absorbs short slow stretches)
+    static int32_t lag_us;
+    sn.skip_render = lag_us > 8300 && !sn.skip_render;
     const uint64_t t0 = time_us_64();
     sn_run_frame();
-    late = time_us_64() - t0 > 15000;
+    lag_us += (int32_t) (time_us_64() - t0) - 16639;
+    if (lag_us < 0) lag_us = 0;
+    if (lag_us > 100000) lag_us = 100000;
 #else
     sn_run_frame();
     if (getOverlay()->isVisible()) getOverlay()->onDraw({});
