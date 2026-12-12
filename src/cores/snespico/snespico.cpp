@@ -119,6 +119,47 @@ SNESPico::SNESPico(const Display::Settings &displaySettings) : Core(displaySetti
 }
 
 // ---- battery SRAM (.srm: raw bytes, like other emulators) ----
+// ---- save states: streamed block by block from/to the file (no ~270 KB buffer) ----
+struct StateFile {
+    const Io::File *file;
+    uint32_t offset;
+};
+
+static int state_write(void *ctx, const void *data, uint32_t len) {
+    auto *s = static_cast<StateFile *>(ctx);
+    if (s->file->write(s->offset, len, static_cast<const char *>(data)) != (int32_t) len) return -1;
+    s->offset += len;
+    return 0;
+}
+
+static int state_read(void *ctx, void *data, uint32_t len) {
+    auto *s = static_cast<StateFile *>(ctx);
+    if (s->file->read(s->offset, len, static_cast<char *>(data)) != (int32_t) len) return -1;
+    s->offset += len;
+    return 0;
+}
+
+static void save_state(const std::string &path) {
+    const Io::File file(path, Io::File::OpenMode::Write);
+    if (!file.isOpen()) {
+        printf("SNESPico: could not open %s for writing\r\n", path.c_str());
+        return;
+    }
+    StateFile s{&file, 0};
+    const int ret = sn_state_save(state_write, &s);
+    printf("SNESPico: %s %s (%lu bytes)\r\n", ret ? "could not save state" : "state saved to",
+           path.c_str(), (unsigned long) s.offset);
+}
+
+static void load_state(const std::string &path) {
+    const Io::File file(path);
+    if (!file.isOpen()) return;     // no state yet
+    StateFile s{&file, 0};
+    const int ret = sn_state_load(state_read, &s);
+    printf("SNESPico: %s %s\r\n", ret == 0 ? "state loaded from" : ret == -1
+           ? "ignoring state (other rom/version):" : "corrupt state, reset:", path.c_str());
+}
+
 static void load_sram(const std::string &path) {
     if (!sn.sram_size) return;
     const Io::File file(path);
@@ -142,6 +183,7 @@ bool SNESPico::loadRom(const Io::File &file) {
     printf("SNESPico::loadRom: %s\r\n", file.getName().c_str());
     m_romName = file.getName();
     m_sramPath = getSavesPath(Snes) + "/" + Utility::removeExt(Utility::baseName(m_romName)) + ".srm";
+    m_savePath = Utility::replace(m_sramPath, ".srm", ".sav");
 
     sn_video_line = on_line;
     sn_audio_out = on_audio;
@@ -155,7 +197,10 @@ bool SNESPico::loadRom(const Io::File &file) {
     }
     printf("SNESPico: '%s' %s, %lu KB, sram %lu bytes, %s\r\n", sn.title, sn.hirom ? "HiROM" : "LoROM",
            (unsigned long) (sn.rom_size >> 10), (unsigned long) sn.sram_size, sn.pal ? "PAL" : "NTSC");
+    // battery saves, then resume where the game was left (both saved by close(); the state holds
+    // the SRAM too, so they agree)
     load_sram(m_sramPath);
+    load_state(m_savePath);
 
     getDisplay()->clear();
 #ifdef PICO_BUILD
@@ -216,8 +261,9 @@ bool in_ram(SNESPico::loop)() {
 void SNESPico::close() {
     printf("SNESPico::close()\r\n");
 #ifdef PICO_BUILD
-    core1_stop();
+    core1_stop();   // every queued line drawn: the state is complete
     io_flash_set_core1_pause(nullptr, nullptr);
 #endif
     save_sram(m_sramPath);
+    save_state(m_savePath);
 }
