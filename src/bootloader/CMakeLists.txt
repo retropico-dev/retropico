@@ -78,9 +78,16 @@ if (NOT PLATFORM_LINUX)
     # combine the bootloader (flashloader) and apps into one UF2 image
     set(COMPLETE_UF2 ${CMAKE_BINARY_DIR}/retropico.uf2)
 
+    set(RETROPICO_APPS_UF2 ${CMAKE_BINARY_DIR}/src/cores/mdpico/${CMAKE_PROJECT_NAME}-md.uf2)
+    set(RETROPICO_APPS_DEPS ${CMAKE_PROJECT_NAME}-md)
+    if (RETROPICO_SNES)
+        list(APPEND RETROPICO_APPS_UF2 ${CMAKE_BINARY_DIR}/src/cores/snespico/${CMAKE_PROJECT_NAME}-snes.uf2)
+        list(APPEND RETROPICO_APPS_DEPS ${CMAKE_PROJECT_NAME}-snes)
+    endif ()
+
     find_package(Python3 REQUIRED COMPONENTS Interpreter)
     add_custom_command(OUTPUT ${COMPLETE_UF2}
-            DEPENDS ${CMAKE_PROJECT_NAME}-bootloader ${CMAKE_PROJECT_NAME}-ui ${CMAKE_PROJECT_NAME}-nes ${CMAKE_PROJECT_NAME}-gb ${CMAKE_PROJECT_NAME}-sms ${CMAKE_PROJECT_NAME}-md
+            DEPENDS ${CMAKE_PROJECT_NAME}-bootloader ${CMAKE_PROJECT_NAME}-ui ${CMAKE_PROJECT_NAME}-nes ${CMAKE_PROJECT_NAME}-gb ${CMAKE_PROJECT_NAME}-sms ${RETROPICO_APPS_DEPS}
             COMMENT "Building full UF2 image"
             COMMAND ${Python3_EXECUTABLE}
             ${CMAKE_CURRENT_SOURCE_DIR}/uf2tool.py
@@ -90,7 +97,7 @@ if (NOT PLATFORM_LINUX)
             ${CMAKE_BINARY_DIR}/src/cores/InfoNES/${CMAKE_PROJECT_NAME}-nes.uf2
             ${CMAKE_BINARY_DIR}/src/cores/Peanut-GB/${CMAKE_PROJECT_NAME}-gb.uf2
             ${CMAKE_BINARY_DIR}/src/cores/smsplus/${CMAKE_PROJECT_NAME}-sms.uf2
-            ${CMAKE_BINARY_DIR}/src/cores/mdpico/${CMAKE_PROJECT_NAME}-md.uf2
+            ${RETROPICO_APPS_UF2}
     )
     add_custom_target(retropico ALL DEPENDS ${COMPLETE_UF2})
 endif ()

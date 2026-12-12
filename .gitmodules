@@ -16,3 +16,6 @@
 [submodule "external/cores/mdpico"]
 	path = external/cores/mdpico
 	url = https://github.com/retropico-dev/picomd.git
+[submodule "external/cores/snespico"]
+	path = external/cores/snespico
+	url = https://github.com/retropico-dev/retropico-snes.git

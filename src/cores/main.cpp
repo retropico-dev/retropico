@@ -50,7 +50,7 @@ static Display::Settings ds{
     .bufferingMode = Display::Buffering::None,
     .format = Display::Format::RGB565
 };
-#elif MB_MDPICO
+#elif defined(MB_MDPICO) || defined(MB_SNESPICO)
 #ifndef DISPLAY_WIDTH
 #define DISPLAY_WIDTH 240
 #define DISPLAY_HEIGHT 240

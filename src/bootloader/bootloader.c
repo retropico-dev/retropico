@@ -149,6 +149,10 @@ uint32_t get_core_offset() {
         return XIP_BASE + (uint32_t) &__SMS_START;
     } else if (memcmp(data, "MD", 3) == 0) {
         return XIP_BASE + (uint32_t) &__MD_START;
+#if !PICO_RP2040
+    } else if (memcmp(data, "SNES", 5) == 0) {
+        return XIP_BASE + (uint32_t) &__SNES_START;
+#endif
     }
 
     return XIP_BASE + (uint32_t) &__UI_START;

@@ -36,7 +36,7 @@ Menu::Menu(const Utility::Vec2i &pos, const Utility::Vec2i &size) : Rectangle(po
     Menu::setOutlineColor(Red);
     Menu::setOutlineThickness(1);
 
-    auto h = static_cast<int16_t>(Menu::getSize().y / 5);
+    auto h = static_cast<int16_t>(Menu::getSize().y / (5 + RETROPICO_HAS_SNES));
     auto line = new MenuLine({0, 0, static_cast<int16_t>(Menu::getSize().x - 1), h},
                              Io::File("res:/romfs/nes.bmp"), "NES");
     line->setColor(Red);
@@ -63,6 +63,13 @@ Menu::Menu(const Utility::Vec2i &pos, const Utility::Vec2i &size) : Rectangle(po
                         Io::File("res:/romfs/megadrive.bmp"), "GENESIS");
     m_lines.emplace_back(line);
     Menu::add(line);
+
+#if RETROPICO_HAS_SNES
+    line = new MenuLine({0, static_cast<int16_t>(h * 5 - 1), static_cast<int16_t>(Menu::getSize().x - 1), h},
+                        Io::File("res:/romfs/snes.bmp"), "SNES");
+    m_lines.emplace_back(line);
+    Menu::add(line);
+#endif
 
 #warning "TODO: settings"
     /*
@@ -132,6 +139,10 @@ void Menu::refresh() const {
         Ui::getInstance()->getFiler()->setVisibility(Visibility::Visible);
         Ui::getInstance()->getSettings()->setVisibility(Visibility::Hidden);
         Ui::getInstance()->getFiler()->setCore(Core::Genesis);
+    } else if (m_line_index == 5) {
+        Ui::getInstance()->getFiler()->setVisibility(Visibility::Visible);
+        Ui::getInstance()->getSettings()->setVisibility(Visibility::Hidden);
+        Ui::getInstance()->getFiler()->setCore(Core::Snes);
     }
     /*
     } else {

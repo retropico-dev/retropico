@@ -62,6 +62,12 @@ add_subdirectory(src/cores/smsplus)
 # retropico-md (mdpico core)
 add_subdirectory(src/cores/mdpico)
 
+# retropico-snes (snespico core, RP2350 / Linux: too slow and too big for the RP2040)
+if (PLATFORM_LINUX OR NOT PICO_PLATFORM STREQUAL "rp2040")
+    set(RETROPICO_SNES ON)
+    add_subdirectory(src/cores/snespico)
+endif ()
+
 # microboy-sameboy (SameBoy core, wip)
 #add_subdirectory(src/cores/SameBoy)
 

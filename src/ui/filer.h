@@ -10,7 +10,7 @@
 #include "text.h"
 #include "../cores/core.h"
 
-#define ROMS_FOLDER_COUNT 5
+#define ROMS_FOLDER_COUNT 6
 
 namespace retropico {
     class Filer : public p2d::Widget {

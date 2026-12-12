@@ -13,12 +13,18 @@
 namespace retropico {
     class Core : public P2DPlatform {
     public:
+#if defined(PICO_RP2040) && PICO_RP2040
+#define RETROPICO_HAS_SNES 0
+#else
+#define RETROPICO_HAS_SNES 1
+#endif
         enum Type {
             Nes = 0,
             Gb = 1,
             Sms = 2,
             Gg = 3,
-            Genesis = 4
+            Genesis = 4,
+            Snes = 5            // RP2350 / Linux only
         };
 
         explicit Core(const p2d::Display::Settings &displaySettings, const Core::Type &core);
@@ -47,6 +53,8 @@ namespace retropico {
                 return "sd:/roms/sms";
             } else if (core == Gg) {
                 return "sd:/roms/gg";
+            } else if (core == Snes) {
+                return "sd:/roms/snes";
             } else {
                 return "sd:/roms/md";
             }
@@ -61,6 +69,8 @@ namespace retropico {
                 return "sd:/saves/sms";
             } else if (core == Gg) {
                 return "sd:/saves/gg";
+            } else if (core == Snes) {
+                return "sd:/saves/snes";
             } else {
                 return "sd:/saves/md";
             }
