@@ -249,7 +249,16 @@ bool in_ram(SNESPico::loop)() {
     // absorbs short slow stretches)
     static int32_t lag_us;
     const int32_t frame_us = sn.pal ? 19997 : 16639;   // 50.01 / 60.10 Hz
-    sn.skip_render = lag_us > frame_us / 2 && !sn.skip_render;
+    // a Super FX more than half a frame behind the CPU: skip drawing (up to 3 frames in a row)
+    // so core 1 runs the GSU instead
+    static int gsu_skips;
+    if (sn.superfx && gsu.g && (int32_t) (gsu_cpu_clk - gsu.clk) > 178000 && gsu_skips < 3) {
+        sn.skip_render = 1;
+        gsu_skips++;
+    } else {
+        sn.skip_render = lag_us > frame_us / 2 && !sn.skip_render;
+        gsu_skips = sn.skip_render;
+    }
     const uint64_t t0 = time_us_64();
     sn_run_frame();
     lag_us += (int32_t) (time_us_64() - t0) - frame_us;
