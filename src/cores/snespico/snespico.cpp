@@ -240,10 +240,11 @@ bool in_ram(SNESPico::loop)() {
     // behind real time; frames faster than real time pay the lag back first (the audio buffer
     // absorbs short slow stretches)
     static int32_t lag_us;
-    sn.skip_render = lag_us > 8300 && !sn.skip_render;
+    const int32_t frame_us = sn.pal ? 19997 : 16639;   // 50.01 / 60.10 Hz
+    sn.skip_render = lag_us > frame_us / 2 && !sn.skip_render;
     const uint64_t t0 = time_us_64();
     sn_run_frame();
-    lag_us += (int32_t) (time_us_64() - t0) - 16639;
+    lag_us += (int32_t) (time_us_64() - t0) - frame_us;
     if (lag_us < 0) lag_us = 0;
     if (lag_us > 100000) lag_us = 100000;
 #else

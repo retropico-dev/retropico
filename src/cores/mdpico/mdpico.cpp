@@ -362,7 +362,7 @@ bool in_ram(MDPico::loop)() {
 #if SND_SHARED
     snd_drain();
 #endif
-    late = time_us_64() - t0 > 15000;
+    late = time_us_64() - t0 > (md.pal ? 18000u : 15000u);   // PAL frames are 20 ms
 #else
     md_run_frame();
     if (getOverlay()->isVisible()) getOverlay()->onDraw({});
