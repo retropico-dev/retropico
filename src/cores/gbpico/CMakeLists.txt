@@ -3,31 +3,37 @@ cmake_minimum_required(VERSION 3.13)
 
 project(retropico-gb)
 
+# gbpico emulator core (external/cores/gbpico/core): gbcore static library
+if (NOT TARGET gbcore)
+    add_subdirectory(${CMAKE_SOURCE_DIR}/external/cores/gbpico/core ${CMAKE_BINARY_DIR}/gbpico-core)
+endif ()
+
 # set source files
 file(GLOB GB_SOURCES
-        ${CMAKE_CURRENT_SOURCE_DIR}/../*.cpp
+        ${CMAKE_CURRENT_SOURCE_DIR}/../*.c*
         ${CMAKE_CURRENT_SOURCE_DIR}/*.c*
 )
 set(GB_INCLUDES
         ${CMAKE_CURRENT_SOURCE_DIR}
         ${CMAKE_CURRENT_SOURCE_DIR}/..
-        ${CMAKE_SOURCE_DIR}/external/cores/Peanut-GB
 )
 set(GB_FLAGS
-        -DMB_GB
-        -DPICO_AUDIO_I2S_BUFFER_SAMPLE_LENGTH=256
+        -DMB_GBPICO
 )
 
 ####################
-# Peanut-GB binary
+# gbpico binary
 ####################
 add_executable(${PROJECT_NAME} ${GB_SOURCES})
 target_include_directories(${PROJECT_NAME} PUBLIC ${GB_INCLUDES})
 target_compile_definitions(${PROJECT_NAME} PUBLIC ${GB_FLAGS})
-target_link_libraries(${PROJECT_NAME} ${GB_LIBS} retropico-common)
+target_link_libraries(${PROJECT_NAME} gbcore retropico-common)
+if (NOT PLATFORM_LINUX)
+    target_link_libraries(${PROJECT_NAME} pico_multicore)
+endif ()
 
-# test rom
-if (CMAKE_BUILD_TYPE STREQUAL "Debug")
+# test rom (debug builds load res:/romfs/rom.bin; put a .gb / .gbc file there)
+if (CMAKE_BUILD_TYPE STREQUAL "Debug" AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/romfs/rom.bin")
     target_add_resources(${PROJECT_NAME} "romfs/rom.bin")
 endif ()
 

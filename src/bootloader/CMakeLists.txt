@@ -97,8 +97,8 @@ if (NOT PLATFORM_LINUX)
             -o ${COMPLETE_UF2}
             ${CMAKE_BINARY_DIR}/src/bootloader/${CMAKE_PROJECT_NAME}-bootloader.uf2
             ${CMAKE_BINARY_DIR}/src/ui/${CMAKE_PROJECT_NAME}-ui.uf2
-            ${CMAKE_BINARY_DIR}/src/cores/InfoNES/${CMAKE_PROJECT_NAME}-nes.uf2
-            ${CMAKE_BINARY_DIR}/src/cores/Peanut-GB/${CMAKE_PROJECT_NAME}-gb.uf2
+            ${CMAKE_BINARY_DIR}/src/cores/nespico/${CMAKE_PROJECT_NAME}-nes.uf2
+            ${CMAKE_BINARY_DIR}/src/cores/gbpico/${CMAKE_PROJECT_NAME}-gb.uf2
             ${CMAKE_BINARY_DIR}/src/cores/smsplus/${CMAKE_PROJECT_NAME}-sms.uf2
             ${RETROPICO_APPS_UF2}
     )

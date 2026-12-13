@@ -9,7 +9,7 @@
 #include "../bootloader/bootloader.h"
 
 #ifdef PICO_BUILD
-#if defined(MB_NESPICO) || defined(MB_SMS) || defined(MB_MDPICO) || defined(MB_SNESPICO) || defined(MB_PCEPICO)
+#if defined(MB_NESPICO) || defined(MB_GBPICO) || defined(MB_SMS) || defined(MB_MDPICO) || defined(MB_SNESPICO) || defined(MB_PCEPICO)
 // use direct drawing
 #undef P2DDisplay
 #define P2DDisplay PicoDisplayDirectDraw
@@ -19,9 +19,9 @@
 #ifdef MB_NESPICO
 #include "nespico.h"
 #define MBCore NESPico
-#elif MB_GB
-#include "peanut-gb.h"
-#define MBCore PeanutGB
+#elif MB_GBPICO
+#include "gbpico.h"
+#define MBCore GBPico
 #elif MB_SAMEBOY
 #include "sameboy.h"
 #define MBCore SameBoy

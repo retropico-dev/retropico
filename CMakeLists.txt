@@ -53,8 +53,8 @@ add_subdirectory(src/ui)
 # retropico-nes (nespico core)
 add_subdirectory(src/cores/nespico)
 
-# microboy-gb (Peanut-GB core)
-add_subdirectory(src/cores/Peanut-GB)
+# retropico-gb (gbpico core)
+add_subdirectory(src/cores/gbpico)
 
 # microboy-sms (smsplus core)
 add_subdirectory(src/cores/smsplus)

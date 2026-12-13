@@ -19,15 +19,7 @@
 using namespace retropico;
 using namespace p2d;
 
-#ifdef MB_GB
-static Display::Settings ds{
-    .displaySize = {240, 240},
-    .renderSize = {160, 144},
-    .renderBounds = {0, 0, 240, 240},
-    .bufferingMode = Display::Buffering::Double,
-    .format = Display::Format::RGB565
-};
-#elif MB_SAMEBOY
+#ifdef MB_SAMEBOY
 static Display::Settings ds{
     .displaySize = {240, 240},
     .renderSize = {240, 240},
@@ -42,7 +34,7 @@ static Display::Settings ds{
     .bufferingMode = Display::Buffering::None,
     .format = Display::Format::RGB565
 };
-#elif defined(MB_MDPICO) || defined(MB_SNESPICO) || defined(MB_NESPICO) || defined(MB_PCEPICO)
+#elif defined(MB_MDPICO) || defined(MB_SNESPICO) || defined(MB_NESPICO) || defined(MB_PCEPICO) || defined(MB_GBPICO)
 #ifndef DISPLAY_WIDTH
 #define DISPLAY_WIDTH 240
 #define DISPLAY_HEIGHT 240
