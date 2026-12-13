@@ -9,16 +9,16 @@
 #include "../bootloader/bootloader.h"
 
 #ifdef PICO_BUILD
-#if defined(MB_NES) || defined(MB_SMS) || defined(MB_MDPICO) || defined(MB_SNESPICO)
+#if defined(MB_NESPICO) || defined(MB_SMS) || defined(MB_MDPICO) || defined(MB_SNESPICO)
 // use direct drawing
 #undef P2DDisplay
 #define P2DDisplay PicoDisplayDirectDraw
 #endif
 #endif
 
-#ifdef MB_NES
-#include "infones.h"
-#define MBCore InfoNES
+#ifdef MB_NESPICO
+#include "nespico.h"
+#define MBCore NESPico
 #elif MB_GB
 #include "peanut-gb.h"
 #define MBCore PeanutGB

@@ -50,8 +50,8 @@ add_subdirectory(src/common)
 # microboy-ui (ui binary)
 add_subdirectory(src/ui)
 
-# microboy-nes (infones core)
-add_subdirectory(src/cores/InfoNES)
+# retropico-nes (nespico core)
+add_subdirectory(src/cores/nespico)
 
 # microboy-gb (Peanut-GB core)
 add_subdirectory(src/cores/Peanut-GB)

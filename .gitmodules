@@ -4,9 +4,6 @@
 [submodule "external/cores/Gearsystem"]
 	path = external/cores/Gearsystem
 	url = https://github.com/drhelius/Gearsystem
-[submodule "external/cores/InfoNES"]
-	path = external/cores/InfoNES
-	url = https://github.com/Cpasjuste/pico-infones.git
 [submodule "external/cores/Peanut-GB"]
 	path = external/cores/Peanut-GB
 	url = https://github.com/deltabeard/Peanut-GB.git
@@ -19,3 +16,6 @@
 [submodule "external/cores/snespico"]
 	path = external/cores/snespico
 	url = https://github.com/retropico-dev/retropico-snes.git
+[submodule "external/cores/nespico"]
+	path = external/cores/nespico
+	url = https://github.com/retropico-dev/retropico-nes.git
