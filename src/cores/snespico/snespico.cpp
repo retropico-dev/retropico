@@ -115,7 +115,9 @@ SNESPico::SNESPico(const Display::Settings &displaySettings) : Core(displaySetti
     s_disp_h = displaySettings.displaySize.y;
     s_line_w = SN_W < s_disp_w ? SN_W : s_disp_w;
     s_crop = (SN_W - s_line_w) / 2;
-    getAudio()->setup(SNES_AUDIO_RATE, SNES_AUDIO_MAX_FRAMES);
+    // 4 output buffers of 384 frames (48 ms queued; play() splits each emulated frame's ~534):
+    // the pool stays at 6 KB, leaving room for a Super FX cartridge's 32 KB of RAM
+    getAudio()->setup(SNES_AUDIO_RATE, 384);
 }
 
 // ---- battery SRAM (.srm: raw bytes, like other emulators) ----
