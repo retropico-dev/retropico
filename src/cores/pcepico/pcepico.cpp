@@ -194,10 +194,31 @@ static void load_state(const std::string &path) {
            ? "ignoring state (other rom/version):" : "corrupt state, reset:", path.c_str());
 }
 
+// ---- backup RAM (.srm: the 2 KB BRAM, raw) ----
+static void load_sram(const std::string &path) {
+    const Io::File file(path);
+    if (!file.isOpen()) return;
+    const int32_t n = file.read(0, pce.sram_size, reinterpret_cast<char *>(pce.sram));
+    printf("PCEPico: backup ram loaded from %s (%li bytes)\r\n", path.c_str(), (long) n);
+}
+
+static void save_sram(const std::string &path) {
+    if (!pce.sram_dirty) return;    // the game never wrote to it
+    const Io::File file(path, Io::File::OpenMode::Write);
+    if (!file.isOpen() ||
+        file.write(0, pce.sram_size, reinterpret_cast<const char *>(pce.sram)) != (int32_t) pce.sram_size) {
+        printf("PCEPico: could not save backup ram to %s\r\n", path.c_str());
+        return;
+    }
+    pce.sram_dirty = 0;
+    printf("PCEPico: backup ram saved to %s\r\n", path.c_str());
+}
+
 bool PCEPico::loadRom(const Io::File &file) {
     printf("PCEPico::loadRom: %s\r\n", file.getName().c_str());
     m_romName = file.getName();
-    m_savePath = getSavesPath(Pce) + "/" + Utility::removeExt(Utility::baseName(m_romName)) + ".sav";
+    m_sramPath = getSavesPath(Pce) + "/" + Utility::removeExt(Utility::baseName(m_romName)) + ".srm";
+    m_savePath = Utility::replace(m_sramPath, ".srm", ".sav");
 
     pce_video_line = on_line;
     pce_audio_out = on_audio;
@@ -208,7 +229,8 @@ bool PCEPico::loadRom(const Io::File &file) {
         return false;
     }
     printf("PCEPico: %lu KB HuCard\r\n", (unsigned long) (pce.rom_size >> 10));
-    // resume where the game was left (saved by close())
+    // backup ram, then resume where the game was left (both saved by close())
+    load_sram(m_sramPath);
     load_state(m_savePath);
 
     getDisplay()->clear();
@@ -274,5 +296,6 @@ void PCEPico::close() {
     core1_stop();   // every queued line sent
     io_flash_set_core1_pause(nullptr, nullptr);
 #endif
+    save_sram(m_sramPath);
     save_state(m_savePath);
 }
