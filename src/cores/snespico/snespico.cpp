@@ -20,6 +20,7 @@ extern "C" {
 #ifdef PICO_BUILD
 #include "pico/multicore.h"
 #include "hardware/sync.h"
+#include "st7789.h"
 #endif
 
 using namespace retropico;
@@ -68,11 +69,28 @@ static void in_ram(on_line)(int y, const uint16_t *px) {
     display->put(dst, (uint32_t) s_line_w);
 }
 
+// Super FX: core 1 runs GSU slices between lines and while a line waits for the LCD DMA (the
+// spin lock keeps it to one core, should core 0 push a line)
+static spin_lock_t *s_gsu_lock;
+
+static void in_ram(lcd_idle)() {
+    if (!spin_try_lock_unsafe(s_gsu_lock)) return;
+    gsu_async_step_n(256);
+    spin_unlock_unsafe(s_gsu_lock);
+}
+
+static int in_ram(gsu_slice)() {
+    if (!spin_try_lock_unsafe(s_gsu_lock)) return 0;
+    const int r = gsu_async_step();
+    spin_unlock_unsafe(s_gsu_lock);
+    return r;
+}
+
 static void in_ram(core1_main)() {
     // core 1 renders lines; with a Super FX cartridge it also runs the GSU when no line waits
     // (and stays awake: a GSU start sends no event). Stops between slices: states stay consistent.
     while (s_core1_run) {
-        if (!ppu_pipe_step() && !gsu_async_step() && !sn.superfx) __wfe();
+        if (!ppu_pipe_step() && !gsu_slice() && !sn.superfx) __wfe();
     }
     s_core->getDisplay()->flush();
     s_core1_run = true;     // acknowledge the stop
@@ -198,11 +216,15 @@ bool SNESPico::loadRom(const Io::File &file) {
     const auto rom = reinterpret_cast<const uint8_t *>(file.getPtr());
 #ifdef PICO_BUILD
     sn_gsu_async = 1;   // a Super FX runs on core 1
+    if (!s_gsu_lock) s_gsu_lock = spin_lock_init((uint) spin_lock_claim_unused(true));
 #endif
     if (!rom || sn_load(rom, file.getLength()) < 0) {
         printf("SNESPico::loadRom: invalid rom\r\n");
         return false;
     }
+#ifdef PICO_BUILD
+    if (sn.superfx) st7789_idle = lcd_idle;
+#endif
     printf("SNESPico: '%s' %s, %lu KB, sram %lu bytes, %s\r\n", sn.title, sn.hirom ? "HiROM" : "LoROM",
            (unsigned long) (sn.rom_size >> 10), (unsigned long) sn.sram_size, sn.pal ? "PAL" : "NTSC");
     // battery saves, then resume where the game was left (both saved by close(); the state holds
