@@ -99,7 +99,7 @@ if (NOT PLATFORM_LINUX)
             ${CMAKE_BINARY_DIR}/src/ui/${CMAKE_PROJECT_NAME}-ui.uf2
             ${CMAKE_BINARY_DIR}/src/cores/nespico/${CMAKE_PROJECT_NAME}-nes.uf2
             ${CMAKE_BINARY_DIR}/src/cores/gbpico/${CMAKE_PROJECT_NAME}-gb.uf2
-            ${CMAKE_BINARY_DIR}/src/cores/smsplus/${CMAKE_PROJECT_NAME}-sms.uf2
+            ${CMAKE_BINARY_DIR}/src/cores/smspico/${CMAKE_PROJECT_NAME}-sms.uf2
             ${RETROPICO_APPS_UF2}
     )
     add_custom_target(retropico ALL DEPENDS ${COMPLETE_UF2})

@@ -56,8 +56,8 @@ add_subdirectory(src/cores/nespico)
 # retropico-gb (gbpico core)
 add_subdirectory(src/cores/gbpico)
 
-# microboy-sms (smsplus core)
-add_subdirectory(src/cores/smsplus)
+# retropico-sms (smspico core)
+add_subdirectory(src/cores/smspico)
 
 # retropico-md (mdpico core)
 add_subdirectory(src/cores/mdpico)

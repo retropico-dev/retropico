@@ -27,14 +27,7 @@ static Display::Settings ds{
     .bufferingMode = Display::Buffering::None,
     .format = Display::Format::RGB565
 };
-#elif MB_SMS
-static Display::Settings ds{
-    .displaySize = {240, 240},
-    .renderSize = {240, 240},
-    .bufferingMode = Display::Buffering::None,
-    .format = Display::Format::RGB565
-};
-#elif defined(MB_MDPICO) || defined(MB_SNESPICO) || defined(MB_NESPICO) || defined(MB_PCEPICO) || defined(MB_GBPICO)
+#elif defined(MB_SMSPICO) || defined(MB_MDPICO) || defined(MB_SNESPICO) || defined(MB_NESPICO) || defined(MB_PCEPICO) || defined(MB_GBPICO)
 #ifndef DISPLAY_WIDTH
 #define DISPLAY_WIDTH 240
 #define DISPLAY_HEIGHT 240

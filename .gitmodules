@@ -22,3 +22,6 @@
 [submodule "external/cores/gbpico"]
 	path = external/cores/gbpico
 	url = https://github.com/retropico-dev/retropico-gb.git
+[submodule "external/cores/smspico"]
+	path = external/cores/smspico
+	url = https://github.com/retropico-dev/retropico-sms.git

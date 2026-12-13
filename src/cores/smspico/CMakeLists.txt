@@ -3,31 +3,37 @@ cmake_minimum_required(VERSION 3.13)
 
 project(retropico-sms)
 
+# smspico emulator core (external/cores/smspico/core): smscore static library
+if (NOT TARGET smscore)
+    add_subdirectory(${CMAKE_SOURCE_DIR}/external/cores/smspico/core ${CMAKE_BINARY_DIR}/smspico-core)
+endif ()
+
 # set source files
 file(GLOB SMS_SOURCES
-        ${CMAKE_CURRENT_SOURCE_DIR}/../*.cpp
+        ${CMAKE_CURRENT_SOURCE_DIR}/../*.c*
         ${CMAKE_CURRENT_SOURCE_DIR}/*.c*
-        ${CMAKE_CURRENT_SOURCE_DIR}/smsplus/*.c
 )
 set(SMS_INCLUDES
         ${CMAKE_CURRENT_SOURCE_DIR}
         ${CMAKE_CURRENT_SOURCE_DIR}/..
-        ${CMAKE_CURRENT_SOURCE_DIR}/smsplus
 )
-set(SMS_FLAGS -DMB_SMS -DLSB_FIRST=0
-        -DPICO_AUDIO_I2S_BUFFER_SAMPLE_LENGTH=735
+set(SMS_FLAGS
+        -DMB_SMSPICO
 )
 
 ####################
-# smsplus binary
+# smspico binary
 ####################
 add_executable(${PROJECT_NAME} ${SMS_SOURCES})
 target_include_directories(${PROJECT_NAME} PUBLIC ${SMS_INCLUDES})
 target_compile_definitions(${PROJECT_NAME} PUBLIC ${SMS_FLAGS})
-target_link_libraries(${PROJECT_NAME} ${SMS_LIBS} retropico-common)
+target_link_libraries(${PROJECT_NAME} smscore retropico-common)
+if (NOT PLATFORM_LINUX)
+    target_link_libraries(${PROJECT_NAME} pico_multicore)
+endif ()
 
-# test rom
-if (CMAKE_BUILD_TYPE STREQUAL "Debug")
+# test rom (debug builds load res:/romfs/rom.bin; put a .sms / .gg file there)
+if (CMAKE_BUILD_TYPE STREQUAL "Debug" AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/romfs/rom.bin")
     target_add_resources(${PROJECT_NAME} "romfs/rom.bin")
 endif ()
 
