@@ -13,6 +13,7 @@
 
 extern "C" {
 #include "snes.h"
+#include "gsu.h"
 #include "ppu.h"
 }
 
@@ -68,8 +69,10 @@ static void in_ram(on_line)(int y, const uint16_t *px) {
 }
 
 static void in_ram(core1_main)() {
+    // core 1 renders lines; with a Super FX cartridge it also runs the GSU when no line waits
+    // (and stays awake: a GSU start sends no event). Stops between slices: states stay consistent.
     while (s_core1_run) {
-        if (!ppu_pipe_step()) __wfe();
+        if (!ppu_pipe_step() && !gsu_async_step() && !sn.superfx) __wfe();
     }
     s_core->getDisplay()->flush();
     s_core1_run = true;     // acknowledge the stop
@@ -193,6 +196,9 @@ bool SNESPico::loadRom(const Io::File &file) {
     ppu_pipe_start(pipe_wake, pipe_wait);
 #endif
     const auto rom = reinterpret_cast<const uint8_t *>(file.getPtr());
+#ifdef PICO_BUILD
+    sn_gsu_async = 1;   // a Super FX runs on core 1
+#endif
     if (!rom || sn_load(rom, file.getLength()) < 0) {
         printf("SNESPico::loadRom: invalid rom\r\n");
         return false;
