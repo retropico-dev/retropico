@@ -8,6 +8,7 @@
 #include "rectangle.h"
 #include "text.h"
 #include "bitmap.h"
+#include "../cores/core.h"
 
 namespace retropico {
     class Menu : public p2d::Rectangle {
@@ -23,6 +24,11 @@ namespace retropico {
         Menu(const p2d::Utility::Vec2i &pos, const p2d::Utility::Vec2i &size);
 
         void setSelection(uint8_t index);
+
+        // menu line <-> core type (the RP2040 has no SNES line)
+        static Core::Type coreForLine(int line);
+
+        static uint8_t lineForCore(int core);
 
     private:
         std::vector<MenuLine *> m_lines;

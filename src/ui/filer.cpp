@@ -67,7 +67,7 @@ void Filer::load() {
     // set current browsing directory (core) to latest one
     m_core = static_cast<Core::Type>(Ui::getInstance()->getConfig()->getFilerCurrentCore());
     setSelection(Ui::getInstance()->getConfig()->getFilerCurrentCoreIndex());
-    Ui::getInstance()->getMenu()->setSelection(m_core);
+    Ui::getInstance()->getMenu()->setSelection(Menu::lineForCore(m_core));
 
     // set no rom message if needed
     const auto &empty = m_files[m_core].empty();
@@ -188,6 +188,8 @@ bool Filer::onInput(const uint16_t &buttons) {
                 strcpy(magic, "MD");
             } else if (m_core == Core::Type::Snes) {
                 strcpy(magic, "SNES");
+            } else if (m_core == Core::Type::Pce) {
+                strcpy(magic, "PCE");
             } else {
                 strcpy(magic, "SMS");
             }

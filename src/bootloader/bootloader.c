@@ -153,6 +153,8 @@ uint32_t get_core_offset() {
     } else if (memcmp(data, "SNES", 5) == 0) {
         return XIP_BASE + (uint32_t) &__SNES_START;
 #endif
+    } else if (memcmp(data, "PCE", 4) == 0) {
+        return XIP_BASE + (uint32_t) &__PCE_START;
     }
 
     return XIP_BASE + (uint32_t) &__UI_START;

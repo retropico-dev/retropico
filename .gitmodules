@@ -19,3 +19,6 @@
 [submodule "external/cores/nespico"]
 	path = external/cores/nespico
 	url = https://github.com/retropico-dev/retropico-nes.git
+[submodule "external/cores/pcepico"]
+	path = external/cores/pcepico
+	url = https://github.com/retropico-dev/retropico-pce.git

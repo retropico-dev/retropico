@@ -9,7 +9,7 @@
 #include "../bootloader/bootloader.h"
 
 #ifdef PICO_BUILD
-#if defined(MB_NESPICO) || defined(MB_SMS) || defined(MB_MDPICO) || defined(MB_SNESPICO)
+#if defined(MB_NESPICO) || defined(MB_SMS) || defined(MB_MDPICO) || defined(MB_SNESPICO) || defined(MB_PCEPICO)
 // use direct drawing
 #undef P2DDisplay
 #define P2DDisplay PicoDisplayDirectDraw
@@ -34,6 +34,9 @@
 #elif MB_SNESPICO
 #include "snespico.h"
 #define MBCore SNESPico
+#elif MB_PCEPICO
+#include "pcepico.h"
+#define MBCore PCEPico
 #endif
 
 #endif //RETROPICO_MAIN_H

@@ -84,6 +84,9 @@ if (NOT PLATFORM_LINUX)
         list(APPEND RETROPICO_APPS_UF2 ${CMAKE_BINARY_DIR}/src/cores/snespico/${CMAKE_PROJECT_NAME}-snes.uf2)
         list(APPEND RETROPICO_APPS_DEPS ${CMAKE_PROJECT_NAME}-snes)
     endif ()
+    # in flash order: the PCE slot follows the SNES one
+    list(APPEND RETROPICO_APPS_UF2 ${CMAKE_BINARY_DIR}/src/cores/pcepico/${CMAKE_PROJECT_NAME}-pce.uf2)
+    list(APPEND RETROPICO_APPS_DEPS ${CMAKE_PROJECT_NAME}-pce)
 
     find_package(Python3 REQUIRED COMPONENTS Interpreter)
     add_custom_command(OUTPUT ${COMPLETE_UF2}

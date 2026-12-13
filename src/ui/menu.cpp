@@ -36,7 +36,7 @@ Menu::Menu(const Utility::Vec2i &pos, const Utility::Vec2i &size) : Rectangle(po
     Menu::setOutlineColor(Red);
     Menu::setOutlineThickness(1);
 
-    auto h = static_cast<int16_t>(Menu::getSize().y / (5 + RETROPICO_HAS_SNES));
+    auto h = static_cast<int16_t>(Menu::getSize().y / (6 + RETROPICO_HAS_SNES));
     auto line = new MenuLine({0, 0, static_cast<int16_t>(Menu::getSize().x - 1), h},
                              Io::File("res:/romfs/nes.bmp"), "NES");
     line->setColor(Red);
@@ -70,6 +70,12 @@ Menu::Menu(const Utility::Vec2i &pos, const Utility::Vec2i &size) : Rectangle(po
     m_lines.emplace_back(line);
     Menu::add(line);
 #endif
+
+    line = new MenuLine({0, static_cast<int16_t>(h * (5 + RETROPICO_HAS_SNES) - 1),
+                         static_cast<int16_t>(Menu::getSize().x - 1), h},
+                        Io::File("res:/romfs/pce.bmp"), "PCENGINE");
+    m_lines.emplace_back(line);
+    Menu::add(line);
 
 #warning "TODO: settings"
     /*
@@ -118,32 +124,30 @@ bool Menu::onInput(const uint16_t &buttons) {
     return Rectangle::onInput(buttons);
 }
 
+// menu lines, in order (no SNES line on the RP2040)
+static const Core::Type s_line_cores[] = {
+    Core::Nes, Core::Gb, Core::Sms, Core::Gg, Core::Genesis,
+#if RETROPICO_HAS_SNES
+    Core::Snes,
+#endif
+    Core::Pce
+};
+
+Core::Type Menu::coreForLine(int line) {
+    const int n = sizeof(s_line_cores) / sizeof(s_line_cores[0]);
+    return s_line_cores[line >= 0 && line < n ? line : 0];
+}
+
+uint8_t Menu::lineForCore(int core) {
+    for (uint8_t i = 0; i < sizeof(s_line_cores) / sizeof(s_line_cores[0]); i++)
+        if (s_line_cores[i] == core) return i;
+    return 0;
+}
+
 void Menu::refresh() const {
-    if (m_line_index == 0) {
-        Ui::getInstance()->getFiler()->setVisibility(Visibility::Visible);
-        Ui::getInstance()->getSettings()->setVisibility(Visibility::Hidden);
-        Ui::getInstance()->getFiler()->setCore(Core::Nes);
-    } else if (m_line_index == 1) {
-        Ui::getInstance()->getFiler()->setVisibility(Visibility::Visible);
-        Ui::getInstance()->getSettings()->setVisibility(Visibility::Hidden);
-        Ui::getInstance()->getFiler()->setCore(Core::Gb);
-    } else if (m_line_index == 2) {
-        Ui::getInstance()->getFiler()->setVisibility(Visibility::Visible);
-        Ui::getInstance()->getSettings()->setVisibility(Visibility::Hidden);
-        Ui::getInstance()->getFiler()->setCore(Core::Sms);
-    } else if (m_line_index == 3) {
-        Ui::getInstance()->getFiler()->setVisibility(Visibility::Visible);
-        Ui::getInstance()->getSettings()->setVisibility(Visibility::Hidden);
-        Ui::getInstance()->getFiler()->setCore(Core::Gg);
-    } else if (m_line_index == 4) {
-        Ui::getInstance()->getFiler()->setVisibility(Visibility::Visible);
-        Ui::getInstance()->getSettings()->setVisibility(Visibility::Hidden);
-        Ui::getInstance()->getFiler()->setCore(Core::Genesis);
-    } else if (m_line_index == 5) {
-        Ui::getInstance()->getFiler()->setVisibility(Visibility::Visible);
-        Ui::getInstance()->getSettings()->setVisibility(Visibility::Hidden);
-        Ui::getInstance()->getFiler()->setCore(Core::Snes);
-    }
+    Ui::getInstance()->getFiler()->setVisibility(Visibility::Visible);
+    Ui::getInstance()->getSettings()->setVisibility(Visibility::Hidden);
+    Ui::getInstance()->getFiler()->setCore(coreForLine(m_line_index));
     /*
     } else {
         Ui::getInstance()->getFiler()->setVisibility(Visibility::Hidden);

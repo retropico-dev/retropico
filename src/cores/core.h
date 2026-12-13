@@ -24,7 +24,8 @@ namespace retropico {
             Sms = 2,
             Gg = 3,
             Genesis = 4,
-            Snes = 5            // RP2350 / Linux only
+            Snes = 5,           // RP2350 / Linux only
+            Pce = 6
         };
 
         explicit Core(const p2d::Display::Settings &displaySettings, const Core::Type &core);
@@ -55,6 +56,8 @@ namespace retropico {
                 return "sd:/roms/gg";
             } else if (core == Snes) {
                 return "sd:/roms/snes";
+            } else if (core == Pce) {
+                return "sd:/roms/pce";
             } else {
                 return "sd:/roms/md";
             }
@@ -71,6 +74,8 @@ namespace retropico {
                 return "sd:/saves/gg";
             } else if (core == Snes) {
                 return "sd:/saves/snes";
+            } else if (core == Pce) {
+                return "sd:/saves/pce";
             } else {
                 return "sd:/saves/md";
             }

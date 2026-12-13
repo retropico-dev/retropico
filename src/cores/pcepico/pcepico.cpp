@@ -1,0 +1,278 @@
+//
+// pcepico (PC Engine / TurboGrafx-16 HuCard) core for retropico (RP2040, RP2350 and Linux)
+//
+// Pico: core 0 runs the emulation (HuC6280, VDC, PSG) and draws each line in RGB565 (256 to 512
+// pixels); the line goes into a small ring, core 1 fits it to the display width and streams it to
+// the LCD (direct draw, no frame buffer). Lines up to the display width are centred, up to 5/4 of
+// it are cropped to their centre, wider ones (512) are scaled down.
+// Linux: lines are fitted inline and flipped at the end of the frame.
+//
+
+#include "platform.h"
+#include "pcepico.h"
+
+extern "C" {
+#include "pce.h"
+}
+
+#ifdef PICO_BUILD
+#include "pico/multicore.h"
+#include "hardware/sync.h"
+#endif
+
+using namespace retropico;
+using namespace p2d;
+
+#define PCE_AUDIO_RATE 32000
+#define PCE_AUDIO_MAX_FRAMES 1024  // per emulated frame (~535)
+
+static PCEPico *s_core;
+static int s_disp_w, s_disp_h;
+
+static int16_t s_audio[PCE_AUDIO_MAX_FRAMES * 2];
+static int s_audio_frames;
+
+static void in_ram(on_audio)(const int16_t *lr, int frames) {
+    if (s_audio_frames + frames > PCE_AUDIO_MAX_FRAMES) frames = PCE_AUDIO_MAX_FRAMES - s_audio_frames;
+    if (frames <= 0) return;
+    memcpy(&s_audio[s_audio_frames * 2], lr, (size_t) frames * 4);
+    s_audio_frames += frames;
+}
+
+// fit a line of w pixels to win_w pixels (centre, crop or scale down)
+static void in_ram(fit_line)(uint16_t *d, const uint16_t *s, int w, int win_w) {
+    if (w <= win_w) {
+        const int pad = (win_w - w) / 2;
+        for (int x = 0; x < pad; x++) d[x] = 0;
+        for (int x = 0; x < w; x++) d[pad + x] = s[x];
+        for (int x = pad + w; x < win_w; x++) d[x] = 0;
+    } else if (w * 4 <= win_w * 5) {
+        s += (w - win_w) / 2;
+        for (int x = 0; x < win_w; x++) d[x] = s[x];
+    } else {
+        const uint32_t step = ((uint32_t) w << 16) / (uint32_t) win_w;
+        uint32_t p = 0;
+        for (int x = 0; x < win_w; x++, p += step) d[x] = s[p >> 16];
+    }
+}
+
+#ifdef PICO_BUILD
+// line ring: core 0 -> core 1
+#define RING 8
+static uint16_t __attribute__((aligned(4))) s_ring_px[RING][PCE_MAX_W];
+static uint16_t s_ring_w[RING];
+static uint8_t s_ring_y[RING];
+static volatile uint32_t s_head, s_tail;
+static volatile bool s_core1_run;
+static uint16_t __attribute__((aligned(4))) s_lines[2][PCE_MAX_W];
+
+// core 0: queue a drawn line (waits while the ring is full)
+static void in_ram(on_line)(int y, const uint16_t *px, int w) {
+    while (s_head - s_tail >= RING) __wfe();
+    const uint32_t i = s_head % RING;
+    uint32_t *d = reinterpret_cast<uint32_t *>(s_ring_px[i]);     // word copy: memcpy is in flash
+    const auto *s = reinterpret_cast<const uint32_t *>(px);
+    for (int x = 0; x < w / 2; x++) d[x] = s[x];
+    s_ring_w[i] = (uint16_t) w;
+    s_ring_y[i] = (uint8_t) y;
+    __dmb();
+    s_head = s_head + 1;
+    __sev();
+}
+
+// core 1: fit queued lines and send them, in order
+static void in_ram(core1_main)() {
+    Display *display = s_core->getDisplay();
+    int buf = 0, win_w = s_disp_w;
+    while (s_core1_run || s_tail != s_head) {
+        if (s_tail == s_head) {
+            __wfe();
+            continue;
+        }
+        const uint32_t i = s_tail % RING;
+        const int y = s_ring_y[i], w = s_ring_w[i];
+        if (y == 0) {
+            display->flush();   // previous frame's last line is on the wire
+            win_w = w < s_disp_w ? w : s_disp_w;
+            display->setDisplayBounds((int16_t) ((s_disp_w - win_w) / 2), (int16_t) ((s_disp_h - PCE_H) / 2),
+                                      (int16_t) win_w, PCE_H);
+        }
+        uint16_t *dst = s_lines[buf];
+        buf ^= 1;
+        // the other buffer may still be on the wire
+        fit_line(dst, s_ring_px[i], w, win_w);
+        __dmb();
+        s_tail = s_tail + 1;
+        __sev();
+        display->put(dst, (uint32_t) win_w);
+    }
+    display->flush();
+    s_core1_run = true;     // acknowledge the stop
+    while (true) __wfe();
+}
+static void core1_stop() {
+    if (!s_core1_run) return;
+    s_core1_run = false;    // core 1 sends what is queued, then acknowledges
+    __sev();
+    while (!s_core1_run) tight_loop_contents();
+    multicore_reset_core1();
+    s_core1_run = false;
+}
+
+// flash writes (saves, config, "flash:" files) stop XIP: core 1 is stopped around them
+static bool s_core1_paused;
+
+static void core1_flash_pause() {
+    s_core1_paused = s_core1_run;
+    core1_stop();
+}
+
+static void core1_flash_resume() {
+    if (!s_core1_paused) return;
+    s_core1_paused = false;
+    s_core1_run = true;
+    multicore_reset_core1();
+    multicore_launch_core1(core1_main);
+}
+#else
+static uint16_t s_line[PCE_MAX_W];
+static int s_win_w;
+
+static void on_line(int y, const uint16_t *px, int w) {
+    if (y == 0) s_win_w = w < s_disp_w ? w : s_disp_w;
+    fit_line(s_line, px, w, s_win_w);
+    s_core->getDisplay()->setCursor((int16_t) ((s_disp_w - s_win_w) / 2), (int16_t) ((s_disp_h - PCE_H) / 2 + y));
+    s_core->getDisplay()->put(s_line, (uint32_t) s_win_w);
+}
+#endif
+
+PCEPico::PCEPico(const Display::Settings &displaySettings) : Core(displaySettings, Pce) {
+    s_core = this;
+    s_disp_w = displaySettings.displaySize.x;
+    s_disp_h = displaySettings.displaySize.y;
+    getAudio()->setup(PCE_AUDIO_RATE, PCE_AUDIO_MAX_FRAMES);
+}
+
+// ---- save states: streamed block by block from/to the file ----
+struct StateFile {
+    const Io::File *file;
+    uint32_t offset;
+};
+
+static int state_write(void *ctx, const void *data, uint32_t len) {
+    auto *s = static_cast<StateFile *>(ctx);
+    if (s->file->write(s->offset, len, static_cast<const char *>(data)) != (int32_t) len) return -1;
+    s->offset += len;
+    return 0;
+}
+
+static int state_read(void *ctx, void *data, uint32_t len) {
+    auto *s = static_cast<StateFile *>(ctx);
+    if (s->file->read(s->offset, len, static_cast<char *>(data)) != (int32_t) len) return -1;
+    s->offset += len;
+    return 0;
+}
+
+static void save_state(const std::string &path) {
+    const Io::File file(path, Io::File::OpenMode::Write);
+    if (!file.isOpen()) {
+        printf("PCEPico: could not open %s for writing\r\n", path.c_str());
+        return;
+    }
+    StateFile s{&file, 0};
+    const int ret = pce_state_save(state_write, &s);
+    printf("PCEPico: %s %s (%lu bytes)\r\n", ret ? "could not save state" : "state saved to",
+           path.c_str(), (unsigned long) s.offset);
+}
+
+static void load_state(const std::string &path) {
+    const Io::File file(path);
+    if (!file.isOpen()) return;     // no state yet
+    StateFile s{&file, 0};
+    const int ret = pce_state_load(state_read, &s);
+    printf("PCEPico: %s %s\r\n", ret == 0 ? "state loaded from" : ret == -1
+           ? "ignoring state (other rom/version):" : "corrupt state, reset:", path.c_str());
+}
+
+bool PCEPico::loadRom(const Io::File &file) {
+    printf("PCEPico::loadRom: %s\r\n", file.getName().c_str());
+    m_romName = file.getName();
+    m_savePath = getSavesPath(Pce) + "/" + Utility::removeExt(Utility::baseName(m_romName)) + ".sav";
+
+    pce_video_line = on_line;
+    pce_audio_out = on_audio;
+    pce_audio_rate = PCE_AUDIO_RATE;
+    const auto rom = reinterpret_cast<const uint8_t *>(file.getPtr());
+    if (!rom || pce_load(rom, file.getLength())) {
+        printf("PCEPico::loadRom: invalid rom\r\n");
+        return false;
+    }
+    printf("PCEPico: %lu KB HuCard\r\n", (unsigned long) (pce.rom_size >> 10));
+    // resume where the game was left (saved by close())
+    load_state(m_savePath);
+
+    getDisplay()->clear();
+#ifdef PICO_BUILD
+    getDisplay()->flush();
+    s_head = s_tail = 0;
+    s_core1_run = true;
+    multicore_reset_core1();
+    multicore_launch_core1(core1_main);
+    io_flash_set_core1_pause(core1_flash_pause, core1_flash_resume);
+#endif
+    return true;
+}
+
+bool in_ram(PCEPico::loop)() {
+    if (!Core::loop()) {
+#ifdef PICO_BUILD
+        core1_stop();   // before anything writes to flash (config, saves)
+#endif
+        return false;
+    }
+
+    // retropico A -> I, B -> II (SELECT + START quits)
+    const uint16_t buttons = getInput()->getButtons();
+    uint8_t pad = 0;
+    if (buttons & Input::Button::UP) pad |= PCE_UP;
+    if (buttons & Input::Button::DOWN) pad |= PCE_DOWN;
+    if (buttons & Input::Button::LEFT) pad |= PCE_LEFT;
+    if (buttons & Input::Button::RIGHT) pad |= PCE_RIGHT;
+    if (buttons & Input::Button::B1) pad |= PCE_I;
+    if (buttons & Input::Button::B2) pad |= PCE_II;
+    if (buttons & Input::Button::SELECT) pad |= PCE_SELECT;
+    if (buttons & Input::Button::START) pad |= PCE_RUN;
+    pce_set_pad(pad);
+
+    s_audio_frames = 0;
+#ifdef PICO_BUILD
+    // auto frameskip: skip the next render once emulation has fallen more than half a frame
+    // behind real time; faster frames pay the lag back first
+    static int32_t lag_us;
+    const int32_t frame_us = 16715;   // 59.83 Hz
+    pce.skip_render = lag_us > frame_us / 2 && !pce.skip_render;
+    const uint64_t t0 = time_us_64();
+    pce_run_frame();
+    lag_us += (int32_t) (time_us_64() - t0) - frame_us;
+    if (lag_us < 0) lag_us = 0;
+    if (lag_us > 100000) lag_us = 100000;
+#else
+    pce_run_frame();
+    if (getOverlay()->isVisible()) getOverlay()->onDraw({});
+    getDisplay()->flip();
+#endif
+
+    // paces the emulation on the audio output (blocks while the output buffers are full)
+    if (s_audio_frames) getAudio()->play(s_audio, s_audio_frames);
+
+    return true;
+}
+
+void PCEPico::close() {
+    printf("PCEPico::close()\r\n");
+#ifdef PICO_BUILD
+    core1_stop();   // every queued line sent
+    io_flash_set_core1_pause(nullptr, nullptr);
+#endif
+    save_state(m_savePath);
+}
