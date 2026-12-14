@@ -67,7 +67,7 @@ Ui::Ui(Platform *p) : Rectangle({1, 1},
     // create needed directories
     printf("Ui::Ui: creating needed directories\r\n");
     if (!Io::directoryExists("flash:/rom/")) Io::create("flash:/rom/");
-    for (int core = Core::Type::Nes; core <= Core::Type::Ngp; core++) {
+    for (int core = Core::Type::Nes; core <= Core::Type::Lynx; core++) {
         if (core == Core::Type::Snes && !RETROPICO_HAS_SNES) continue;
         if (!Io::directoryExists(Core::getRomsPath(core))) Io::create(Core::getRomsPath(core));
         if (!Io::directoryExists(Core::getSavesPath(core))) Io::create(Core::getSavesPath(core));

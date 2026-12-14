@@ -157,6 +157,8 @@ uint32_t get_core_offset() {
         return XIP_BASE + (uint32_t) &__PCE_START;
     } else if (memcmp(data, "NGP", 4) == 0) {
         return XIP_BASE + (uint32_t) &__NGP_START;
+    } else if (memcmp(data, "LYNX", 5) == 0) {
+        return XIP_BASE + (uint32_t) &__LYNX_START;
     }
 
     return XIP_BASE + (uint32_t) &__UI_START;

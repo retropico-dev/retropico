@@ -192,6 +192,8 @@ bool Filer::onInput(const uint16_t &buttons) {
                 strcpy(magic, "PCE");
             } else if (m_core == Core::Type::Ngp) {
                 strcpy(magic, "NGP");
+            } else if (m_core == Core::Type::Lynx) {
+                strcpy(magic, "LYNX");
             } else {
                 strcpy(magic, "SMS");
             }

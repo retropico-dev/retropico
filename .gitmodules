@@ -28,3 +28,6 @@
 [submodule "external/cores/ngppico"]
 	path = external/cores/ngppico
 	url = https://github.com/retropico-dev/retropico-ngp.git
+[submodule "external/cores/lynxpico"]
+	path = external/cores/lynxpico
+	url = https://github.com/retropico-dev/retropico-lynx.git

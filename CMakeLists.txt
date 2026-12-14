@@ -67,6 +67,8 @@ add_subdirectory(src/cores/pcepico)
 
 # retropico-ngp (ngppico core)
 add_subdirectory(src/cores/ngppico)
+# retropico-lynx (lynxpico core)
+add_subdirectory(src/cores/lynxpico)
 
 # retropico-snes (snespico core, RP2350 / Linux: too slow and too big for the RP2040)
 if (PLATFORM_LINUX OR NOT PICO_PLATFORM STREQUAL "rp2040")

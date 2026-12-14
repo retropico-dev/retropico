@@ -7,6 +7,7 @@
 # SNES  FLASH:      ~400k (RP2350 only)
 # PCE   FLASH:      ~175k
 # NGP   FLASH:      ~185k
+# LYNX  FLASH:      ~190k
 # ~2100k used of 5Mb total reserved (see libpico2d "FLASH_TARGET_OFFSET_CACHE")
 
 __FLASHLOADER_START = 0;
@@ -27,7 +28,8 @@ __NES_START = __UI_START + 512k;                            # 512k for ui
 __GB_START = __NES_START + 768k;                            # 768k for nes
 __SMS_START = __GB_START + 512k;                            # 512k for gb
 __MD_START = __SMS_START + 768k;                            # 768k for sms
-__SNES_START = __MD_START + 1024k;                          # 1024k for md
+__SNES_START = __MD_START + 768k;                           # 768k for md
 __PCE_START = __SNES_START + 768k;                          # 768k for snes (RP2350 only)
 __NGP_START = __PCE_START + 256k;                           # 256k for pce
-__FLASHLOADER_END = __NGP_START + 256k;                     # 256k for ngp (ends at 4896k, below the 5 MB cache)
+__LYNX_START = __NGP_START + 256k;                          # 256k for ngp
+__FLASHLOADER_END = __LYNX_START + 256k;                    # 256k for lynx (ends at 4896k, below the 5 MB cache)
