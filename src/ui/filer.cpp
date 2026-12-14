@@ -190,6 +190,8 @@ bool Filer::onInput(const uint16_t &buttons) {
                 strcpy(magic, "SNES");
             } else if (m_core == Core::Type::Pce) {
                 strcpy(magic, "PCE");
+            } else if (m_core == Core::Type::Ngp) {
+                strcpy(magic, "NGP");
             } else {
                 strcpy(magic, "SMS");
             }

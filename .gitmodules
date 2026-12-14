@@ -25,3 +25,6 @@
 [submodule "external/cores/smspico"]
 	path = external/cores/smspico
 	url = https://github.com/retropico-dev/retropico-sms.git
+[submodule "external/cores/ngppico"]
+	path = external/cores/ngppico
+	url = https://github.com/retropico-dev/retropico-ngp.git

@@ -36,7 +36,7 @@ Menu::Menu(const Utility::Vec2i &pos, const Utility::Vec2i &size) : Rectangle(po
     Menu::setOutlineColor(Red);
     Menu::setOutlineThickness(1);
 
-    auto h = static_cast<int16_t>(Menu::getSize().y / (6 + RETROPICO_HAS_SNES));
+    auto h = static_cast<int16_t>(Menu::getSize().y / (7 + RETROPICO_HAS_SNES));
     auto line = new MenuLine({0, 0, static_cast<int16_t>(Menu::getSize().x - 1), h},
                              Io::File("res:/romfs/nes.bmp"), "NES");
     line->setColor(Red);
@@ -74,6 +74,12 @@ Menu::Menu(const Utility::Vec2i &pos, const Utility::Vec2i &size) : Rectangle(po
     line = new MenuLine({0, static_cast<int16_t>(h * (5 + RETROPICO_HAS_SNES) - 1),
                          static_cast<int16_t>(Menu::getSize().x - 1), h},
                         Io::File("res:/romfs/pce.bmp"), "PCENGINE");
+    m_lines.emplace_back(line);
+    Menu::add(line);
+
+    line = new MenuLine({0, static_cast<int16_t>(h * (6 + RETROPICO_HAS_SNES) - 1),
+                         static_cast<int16_t>(Menu::getSize().x - 1), h},
+                        Io::File("res:/romfs/ngp.bmp"), "NEOGEO POCKET");
     m_lines.emplace_back(line);
     Menu::add(line);
 
@@ -130,7 +136,7 @@ static const Core::Type s_line_cores[] = {
 #if RETROPICO_HAS_SNES
     Core::Snes,
 #endif
-    Core::Pce
+    Core::Pce, Core::Ngp
 };
 
 Core::Type Menu::coreForLine(int line) {
