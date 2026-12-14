@@ -4,13 +4,146 @@
   <img src="https://github.com/retropico-dev/retropico/raw/dev/docs/pics/retropico-pic-01.jpg" width="50%" height="50%" alt="RetroPico !">
 </p>
 
-RertroPico is "yet another" rp2040 handeld device.
+RetroPico is "yet another" RP2040 / RP2350 handheld device.
 
-The whole project was done by myself, and I'm very proud of it. This includes familiarizing with microcontrollers, writing a cross platform framework for linux and the chosen one (rp2040), porting some emulators, designing a pcb and finally buying, designing and printing a 3d case for it.
+The whole project was done by myself, and I'm very proud of it. This includes familiarizing with microcontrollers, writing a cross platform framework for linux and the chosen one (rp2040), porting some emulators, designing a pcb and finally buying, designing and printing a 3d case for it.
 
 The main goal was to make a cheap handheld capable of running a few 8 bit consoles on a homemade tiny device, which can be "easily" (with a few soldering skills) done at a reasonable price. Finally, it would be totally open source, of course. The cost of the device is currently ~40€ for the components (and shipping). Building instructions and documentation is in the work.
 
-The "retropico" os currently support four 8 bits consoles inducing the nes, gameboy, master system and game gear. While a lot of work has been put into porting the emulated systems (including 60fps, sram support, ...), the emulation is far from perfect. A few games won't run, more will have graphical glitches, but the fun is here.
+While a lot of work has been put into the emulated systems (60 fps, sram, save states, ...), the emulation is far from perfect: a few games won't run, more will have graphical glitches, but the fun is here.
+
+- [Supported systems](#supported-systems)
+- [How it works](#how-it-works)
+- [Flash layout](#flash-layout)
+- [SD card layout](#sd-card-layout)
+- [Controls](#controls)
+- [Building](#building)
+- [Hardware](#hardware)
+
+## Supported systems
+
+Each system is its own emulator, written for the RP2040 / RP2350 and kept in its own repository
+(`external/cores`). They all share the same C core API and front-end glue (`src/cores`).
+
+| System | Core | RP2040 | RP2350 | Notes |
+|---|---|:--:|:--:|---|
+| NES / Famicom | [nespico](https://github.com/retropico-dev/retropico-nes) | ✓ | ✓ | common mappers |
+| Game Boy / Game Boy Color | [gbpico](https://github.com/retropico-dev/retropico-gb) | ✓ | ✓ | MBC1/2/3 (+RTC)/5 |
+| Master System / Game Gear | [smspico](https://github.com/retropico-dev/retropico-sms) | ✓ | ✓ | |
+| Mega Drive / Genesis | [mdpico](https://github.com/retropico-dev/retropico-md) | ✓ | ✓ | |
+| PC Engine / TurboGrafx-16 | [pcepico](https://github.com/retropico-dev/retropico-pce) | ✓ | ✓ | HuCard |
+| Neo Geo Pocket / Color | [ngppico](https://github.com/retropico-dev/retropico-ngp) | ✓ | ✓ | needs the BIOS |
+| Atari Lynx | [lynxpico](https://github.com/retropico-dev/retropico-lynx) | ✓ | ✓ | needs the boot ROM |
+| Super Nintendo | [snespico](https://github.com/retropico-dev/retropico-snes) | | ✓ | Super FX, DSP-1, S-RTC, ... |
+
+Each core's README lists what is emulated, the supported mappers / chips and the expected speed.
+
+## How it works
+
+The flash holds a small **bootloader**, the **UI** (rom browser) and **one firmware per system**, each
+linked at its own flash offset. Only one of them runs at a time; switching is a reboot.
+
+1. **Power on:** the bootloader (based on [pico-flashloader](https://github.com/rhulme/pico-flashloader))
+   reads the *config sector*, which names the system to start (`"NES"`, `"MD"`, ...), and jumps to that
+   firmware. With no valid name, or with **DOWN held at power-on**, it starts the UI.
+2. **UI:** browse the SD card (`sd:/roms/<system>`), pick a game. The UI copies the rom into the flash
+   file system (`flash:/rom/`, as one contiguous file), writes the system name in the config sector
+   and reboots.
+3. **Core:** the system firmware maps the rom straight from flash (XIP, no copy in RAM: RAM is kept for
+   the emulator), loads its sram / save states from the SD card and runs the game.
+   **START + SELECT** writes the saves and reboots into the UI.
+
+Keeping the rom in flash means games up to several MB run on a chip with 264 KB (RP2040) or 520 KB
+(RP2350) of RAM.
+
+The bootloader can also install a new firmware image written by the running application
+(pico-flashloader's update protocol).
+
+## Flash layout
+
+16 MB of flash is required. Offsets come from [`src/bootloader/memmap_defines.ld`](src/bootloader/memmap_defines.ld)
+(one linker script per firmware, `memmap_<system>.ld`) and from libpico2d's [`io.h`](external/misc/libpico2d/src/io.h).
+
+| Offset | Size | Content |
+|---|---|---|
+| `0x000000` | 32 KB | bootloader |
+| `0x008000` | 512 KB | UI |
+| `0x088000` | 768 KB | NES core |
+| `0x148000` | 512 KB | Game Boy core |
+| `0x1c8000` | 768 KB | Master System / Game Gear core |
+| `0x288000` | 768 KB | Mega Drive core |
+| `0x348000` | 768 KB | SNES core (RP2350 only) |
+| `0x408000` | 256 KB | PC Engine core |
+| `0x448000` | 256 KB | Neo Geo Pocket core |
+| `0x488000` | 256 KB | Lynx core |
+| `0x4c8000` | | free, up to the config sector |
+| `0x4ff000` | 4 KB | config sector (system to boot) |
+| `0x500000` | 1 MB | raw cache area (libpico2d `FLASH_TARGET_OFFSET_CACHE`) |
+| `0x600000` | 10 MB | FatFs file system `flash:` (the current rom in `flash:/rom/`, `flash:/config.bin`) |
+
+The core slots are sized for debug builds (release builds are much smaller: the commented "release
+mode" block in `memmap_defines.ld`). A new system needs a slot there, a `memmap_<system>.ld`, an entry
+in the bootloader's `get_core_offset()` and in the UI.
+
+## SD card layout
+
+FAT32 card:
+
+```
+roms/nes  roms/gb  roms/sms  roms/gg  roms/md  roms/snes  roms/pce  roms/ngp  roms/lynx
+saves/<system>      sram and save states, written by the cores
+bios/ngp.bin        Neo Geo Pocket Color BIOS
+bios/lynxboot.img   Lynx boot ROM (512 bytes)
+```
+
+## Controls
+
+| Buttons | Action |
+|---|---|
+| D-pad, A, B, SELECT, START | the console's pad (each core maps them to its system) |
+| START + SELECT | save and quit to the UI |
+| VOL+ / VOL- | volume |
+| DOWN held at power-on | start the UI whatever the config sector says |
+
+## Building
+
+The [pico-sdk](https://github.com/raspberrypi/pico-sdk) is fetched by CMake if `PICO_SDK_PATH` is not
+set. Clone with the submodules (`git clone --recursive`, or `git submodule update --init --recursive`).
+
+**Device** (the default board is the Waveshare RP2040-Plus 16 MB):
+
+```
+cmake -S . -B build -DPICO_USE_BOOTLOADER=ON -DCMAKE_BUILD_TYPE=Release
+cmake --build build -j
+```
+
+`build/retropico.uf2` contains the bootloader, the UI and every core at their offsets (merged by
+`src/bootloader/uf2tool.py`): copy it to the board in BOOTSEL mode. For an RP2350, set
+`-DPICO_BOARD=<your 16 MB RP2350 board>`.
+
+| Option | Default | |
+|---|---|---|
+| `PICO_USE_BOOTLOADER` | OFF | build the bootloader and the merged `retropico.uf2` (needed on the device) |
+| `PICO_BOARD` | `waveshare_rp2040_plus_16mb` | pico-sdk board |
+| `PICO_DEBUG_UART` / `PICO_DEBUG_USB` | OFF | stdio for logs |
+| `PICO_PSRAM` | OFF | PSRAM support |
+| `PICO_DISPLAY_ROTATION` | 0 | LCD rotation |
+
+The pins are set in libpico2d (see its README).
+
+**Linux** (SDL2, for development):
+
+```
+cmake -S . -B build-linux -DPLATFORM_LINUX=ON
+cmake --build build-linux -j
+```
+
+It builds the UI and the cores as Linux programs. The flash file system is the image `flash.raw` and
+the SD card the image `sd.img` (FAT, created in the working directory if missing).
+
+I use [JetBrains CLion](https://www.jetbrains.com/clion/) IDE for all my open sources projects, thanks for the support !
+
+## Hardware
 
 ### PCB
 
@@ -31,5 +164,3 @@ TOP | BOT
 - 1 x "EEMB Batterie 3.7V 820mAh 653042 Batterie Lipo 3.7V" (or similar size: 44x30.5x6.8mm) ([pic](docs/pics/components/820mah-lipo.jpg), [link](https://www.amazon.com/dp/B08HJ53Q3C))
 - 1 x RetroPico PCB ([pic](docs/pics/components/retropico-pcb-v1.1.jpg), [TODO](TODO))
 - 1 x RetroPico Case (TODO)
-
-I use [JetBrains CLion](https://www.jetbrains.com/clion/) IDE for all my open sources projects, thanks for the support !
