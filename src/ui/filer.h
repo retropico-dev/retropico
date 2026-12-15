@@ -10,7 +10,7 @@
 #include "text.h"
 #include "../cores/core.h"
 
-#define ROMS_FOLDER_COUNT 7
+#define ROMS_FOLDER_COUNT 9   // one per Core::Type (nes, gb, sms, gg, md, snes, pce, ngp, lynx)
 
 namespace retropico {
     class Filer : public p2d::Widget {

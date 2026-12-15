@@ -79,6 +79,7 @@ add_subdirectory(src/cores/pcepico)
 
 # retropico-ngp (ngppico core)
 add_subdirectory(src/cores/ngppico)
+
 # retropico-lynx (lynxpico core)
 add_subdirectory(src/cores/lynxpico)
 
@@ -87,9 +88,6 @@ if (PLATFORM_LINUX OR NOT PICO_PLATFORM STREQUAL "rp2040")
     set(RETROPICO_SNES ON)
     add_subdirectory(src/cores/snespico)
 endif ()
-
-# microboy-sameboy (SameBoy core, wip)
-#add_subdirectory(src/cores/SameBoy)
 
 # microboy-bootloader
 if (PICO_USE_BOOTLOADER)
