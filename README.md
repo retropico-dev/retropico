@@ -61,29 +61,30 @@ The bootloader can also install a new firmware image written by the running appl
 
 ## Flash layout
 
-16 MB of flash is required. Offsets come from [`src/bootloader/memmap_defines.ld`](src/bootloader/memmap_defines.ld)
-(one linker script per firmware, `memmap_<system>.ld`) and from libpico2d's [`io.h`](external/misc/libpico2d/src/io.h).
+16 MB of flash is required. The banks come from [`src/bootloader/memmap_defines.ld`](src/bootloader/memmap_defines.ld)
+(release, the default) or `memmap_defines_debug.ld` (`CMAKE_BUILD_TYPE=Debug`, bigger banks), one linker
+script per firmware (`memmap_<system>.ld`). Every bank is bounded: a firmware that outgrows it fails
+to link. The FatFs offset is passed to libpico2d (`PICO2D_FLASH_OFFSET_FATFS`) by `CMakeLists.txt`.
 
-| Offset | Size | Content |
-|---|---|---|
-| `0x000000` | 32 KB | bootloader |
-| `0x008000` | 512 KB | UI |
-| `0x088000` | 768 KB | NES core |
-| `0x148000` | 512 KB | Game Boy core |
-| `0x1c8000` | 768 KB | Master System / Game Gear core |
-| `0x288000` | 768 KB | Mega Drive core |
-| `0x348000` | 768 KB | SNES core (RP2350 only) |
-| `0x408000` | 256 KB | PC Engine core |
-| `0x448000` | 256 KB | Neo Geo Pocket core |
-| `0x488000` | 256 KB | Lynx core |
-| `0x4c8000` | | free, up to the config sector |
-| `0x4ff000` | 4 KB | config sector (system to boot) |
-| `0x500000` | 1 MB | raw cache area (libpico2d `FLASH_TARGET_OFFSET_CACHE`) |
-| `0x600000` | 10 MB | FatFs file system `flash:` (the current rom in `flash:/rom/`, `flash:/config.bin`) |
+| Release offset | Size | Content | Debug offset |
+|---|---|---|---|
+| `0x000000` | 32 KB | bootloader | `0x000000` |
+| `0x008000` | 256 KB | UI | `0x008000` |
+| `0x048000` | 256 KB | NES core | `0x088000` |
+| `0x088000` | 192 KB | Game Boy core | `0x148000` |
+| `0x0b8000` | 192 KB | Master System / Game Gear core | `0x1c8000` |
+| `0x0e8000` | 384 KB | Mega Drive core | `0x288000` |
+| `0x148000` | 448 KB | SNES core (RP2350 only) | `0x348000` |
+| `0x1b8000` | 256 KB | PC Engine core | `0x408000` |
+| `0x1f8000` | 256 KB | Neo Geo Pocket core | `0x448000` |
+| `0x238000` | 192 KB | Lynx core | `0x488000` |
+| `0x268000` | 92 KB | free | `0x4c8000` |
+| `0x27f000` | 4 KB | config sector (system to boot) | `0x4ff000` |
+| `0x280000` | 13.5 MB | FatFs `flash:` (the current rom in `flash:/rom/`, `flash:/config.bin`) | `0x600000` (10 MB) |
 
-The core slots are sized for debug builds (release builds are much smaller: the commented "release
-mode" block in `memmap_defines.ld`). A new system needs a slot there, a `memmap_<system>.ld`, an entry
-in the bootloader's `get_core_offset()` and in the UI.
+Switching between a release and a debug build moves `flash:`: it is formatted again (the rom is copied
+again from the SD card). A new system needs a bank in both layouts, a `memmap_<system>.ld`, an entry in
+the bootloader's `get_core_offset()` and in the UI.
 
 ## SD card layout
 

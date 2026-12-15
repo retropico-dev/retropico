@@ -70,6 +70,7 @@ endif ()
 add_executable(${PROJECT_NAME} ${BOOTLOADER_SOURCES})
 target_include_directories(${PROJECT_NAME} PRIVATE ${BOOTLOADER_INCLUDES})
 target_compile_options(${PROJECT_NAME} PRIVATE ${BOOTLOADER_FLAGS})
+target_compile_definitions(${PROJECT_NAME} PRIVATE FLASH_TARGET_OFFSET_CACHE=${PICO2D_FLASH_OFFSET_CACHE})
 target_link_libraries(${PROJECT_NAME} ${BOOTLOADER_LIBS} #[[ pico2d-skeleton ]])
 
 if (NOT PLATFORM_LINUX)

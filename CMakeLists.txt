@@ -15,6 +15,18 @@ option(PICO_DISPLAY_ST7789_PIO "Pico ST7789 display driver (pio)" ON)
 option(PICO_DEBUG_UART "Pico uart debug" OFF)
 option(PICO_DEBUG_USB "Pico usb debug" OFF)
 
+# flash layout (src/bootloader/memmap_defines*.ld): release banks by default, bigger ones for Debug.
+# The config sector is the last sector before the "flash:" FatFs, which takes the rest of the flash.
+if (CMAKE_BUILD_TYPE STREQUAL "Debug")
+    set(RETROPICO_MEMMAP_DEFINES memmap_defines_debug.ld)
+    set(PICO2D_FLASH_OFFSET_CACHE "0x500000" CACHE STRING "" FORCE)
+    set(PICO2D_FLASH_OFFSET_FATFS "0x600000" CACHE STRING "" FORCE)
+else ()
+    set(RETROPICO_MEMMAP_DEFINES memmap_defines.ld)
+    set(PICO2D_FLASH_OFFSET_CACHE "0x280000" CACHE STRING "" FORCE)   # no raw cache area
+    set(PICO2D_FLASH_OFFSET_FATFS "0x280000" CACHE STRING "" FORCE)
+endif ()
+
 add_subdirectory(${CMAKE_SOURCE_DIR}/external/misc/libpico2d)
 
 project(retropico)
@@ -25,7 +37,7 @@ if (NOT PLATFORM_LINUX)
 endif ()
 
 function(retropico_setup_ld target script)
-    configure_file("${CMAKE_SOURCE_DIR}/src/bootloader/memmap_defines.ld"
+    configure_file("${CMAKE_SOURCE_DIR}/src/bootloader/${RETROPICO_MEMMAP_DEFINES}"
             "${CMAKE_CURRENT_BINARY_DIR}/memmap_defines.ld" COPYONLY)
 
     if (PICO_PLATFORM STREQUAL "rp2040")

@@ -12,7 +12,9 @@
 
 // put bootloader "settings" just before libpico2d "FLASH_TARGET_OFFSET_CACHE"
 // see "../../external/misc/libpico2d/src/platforms/pico/storage/flash.h"
-#define FLASH_TARGET_OFFSET_CACHE ((1024 * 1024) * 5)   // 1MB flash cache
+#ifndef FLASH_TARGET_OFFSET_CACHE                       // set by CMake, see retropico's CMakeLists.txt
+#define FLASH_TARGET_OFFSET_CACHE ((1024 * 1024) * 5)
+#endif
 #define FLASH_TARGET_OFFSET_CONFIG (FLASH_TARGET_OFFSET_CACHE - FLASH_SECTOR_SIZE)
 
 // randomly picked numbers

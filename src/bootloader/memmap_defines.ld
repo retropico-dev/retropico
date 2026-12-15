@@ -1,35 +1,21 @@
-# UI    FLASH:      144772 B     16376 KB      0.86%
-# NES   FLASH:      256736 B     15864 KB      1.58%
-# GB    FLASH:      133108 B     15352 KB      0.85%
-# SMS   FLASH:        253 KB   15720192 B      1.65%
+# RetroPico flash banks: one firmware per bank, at a fixed offset (the bootloader jumps there).
+# Every bank is bounded: a firmware that outgrows its bank fails to link.
+# The config sector and the "flash:" FatFs follow (libpico2d PICO2D_FLASH_OFFSET_CACHE / _FATFS,
+# set by retropico's CMakeLists.txt for each layout): keep __FLASHLOADER_END below the config sector.
 
-# MD    FLASH:      ~300k
-# SNES  FLASH:      ~400k (RP2350 only)
-# PCE   FLASH:      ~175k
-# NGP   FLASH:      ~185k
-# LYNX  FLASH:      ~190k
-# ~2100k used of 5Mb total reserved (see libpico2d "FLASH_TARGET_OFFSET_CACHE")
-
+# Release layout (default), real flash footprint of the release builds + ~25% headroom
+# (RP2040 / RP2350 KB: ui 194/195, nes 164/162, gb 136/135, sms 151/149, md 303/302, snes -/~326,
+#  pce 173/169, ngp 184/181, lynx 143/141).
 __FLASHLOADER_START = 0;
-__FLASHLOADER_LENGTH = 1 * 32k;                              # 64k for bootloader (safe)
+__FLASHLOADER_LENGTH = 32k;
 __UI_START = __FLASHLOADER_START + __FLASHLOADER_LENGTH;
-
-# release mode
-#__NES_START = __UI_START + 512k;                            # 512k for ui
-#__GB_START = __NES_START + 384k;                            # 384k for nes
-#__SMS_START = __GB_START + 256k;                            # 256k for gb
-#__MD_START = __SMS_START + 384k;                            # 384k for sms
-#__SNES_START = __MD_START + 512k;                           # 512k for md
-#__PCE_START = __SNES_START + 512k;                          # 512k for snes
-#__FLASHLOADER_END = __PCE_START + 512k;                     # 512k for pce
-
-# debug mode
-__NES_START = __UI_START + 512k;                            # 512k for ui
-__GB_START = __NES_START + 768k;                            # 768k for nes
-__SMS_START = __GB_START + 512k;                            # 512k for gb
-__MD_START = __SMS_START + 768k;                            # 768k for sms
-__SNES_START = __MD_START + 768k;                           # 768k for md
-__PCE_START = __SNES_START + 768k;                          # 768k for snes (RP2350 only)
-__NGP_START = __PCE_START + 256k;                           # 256k for pce
-__LYNX_START = __NGP_START + 256k;                          # 256k for ngp
-__FLASHLOADER_END = __LYNX_START + 256k;                    # 256k for lynx (ends at 4896k, below the 5 MB cache)
+__NES_START = __UI_START + 256k;                    # 256k for ui
+__GB_START = __NES_START + 256k;                    # 256k for nes
+__SMS_START = __GB_START + 192k;                    # 192k for gb
+__MD_START = __SMS_START + 192k;                    # 192k for sms
+__SNES_START = __MD_START + 384k;                   # 384k for md
+__PCE_START = __SNES_START + 448k;                  # 448k for snes
+__NGP_START = __PCE_START + 256k;                   # 256k for pce
+__LYNX_START = __NGP_START + 256k;                  # 256k for ngp
+__FLASHLOADER_END = __LYNX_START + 192k;            # 192k for lynx
+# ends at 2464k (0x268000); config sector 0x27f000, "flash:" from 0x280000 (2.5 MB, 13.5 MB of 16)
