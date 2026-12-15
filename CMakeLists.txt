@@ -19,7 +19,7 @@ option(PICO_DEBUG_USB "Pico usb debug" OFF)
 # The config sector is the last sector before the "flash:" FatFs, which takes the rest of the flash.
 if (CMAKE_BUILD_TYPE STREQUAL "Debug")
     set(RETROPICO_MEMMAP_DEFINES memmap_defines_debug.ld)
-    set(PICO2D_FLASH_OFFSET_CACHE "0x500000" CACHE STRING "" FORCE)
+    set(PICO2D_FLASH_OFFSET_CACHE "0x600000" CACHE STRING "" FORCE)   # no raw cache area
     set(PICO2D_FLASH_OFFSET_FATFS "0x600000" CACHE STRING "" FORCE)
 else ()
     set(RETROPICO_MEMMAP_DEFINES memmap_defines.ld)

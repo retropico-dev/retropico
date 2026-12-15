@@ -62,7 +62,7 @@ The bootloader can also install a new firmware image written by the running appl
 ## Flash layout
 
 16 MB of flash is required. The banks come from [`src/bootloader/memmap_defines.ld`](src/bootloader/memmap_defines.ld)
-(release, the default) or `memmap_defines_debug.ld` (`CMAKE_BUILD_TYPE=Debug`, bigger banks), one linker
+(release, the default) or `memmap_defines_debug.ld` (`CMAKE_BUILD_TYPE=Debug`, banks of 384 KB to 1 MB), one linker
 script per firmware (`memmap_<system>.ld`). Every bank is bounded: a firmware that outgrows it fails
 to link. The FatFs offset is passed to libpico2d (`PICO2D_FLASH_OFFSET_FATFS`) by `CMakeLists.txt`.
 
@@ -71,15 +71,15 @@ to link. The FatFs offset is passed to libpico2d (`PICO2D_FLASH_OFFSET_FATFS`) b
 | `0x000000` | 32 KB | bootloader | `0x000000` |
 | `0x008000` | 256 KB | UI | `0x008000` |
 | `0x048000` | 256 KB | NES core | `0x088000` |
-| `0x088000` | 192 KB | Game Boy core | `0x148000` |
-| `0x0b8000` | 192 KB | Master System / Game Gear core | `0x1c8000` |
-| `0x0e8000` | 384 KB | Mega Drive core | `0x288000` |
-| `0x148000` | 448 KB | SNES core (RP2350 only) | `0x348000` |
+| `0x088000` | 192 KB | Game Boy core | `0x108000` |
+| `0x0b8000` | 192 KB | Master System / Game Gear core | `0x188000` |
+| `0x0e8000` | 384 KB | Mega Drive core | `0x208000` |
+| `0x148000` | 448 KB | SNES core (RP2350 only) | `0x308000` |
 | `0x1b8000` | 256 KB | PC Engine core | `0x408000` |
-| `0x1f8000` | 256 KB | Neo Geo Pocket core | `0x448000` |
-| `0x238000` | 192 KB | Lynx core | `0x488000` |
-| `0x268000` | 92 KB | free | `0x4c8000` |
-| `0x27f000` | 4 KB | config sector (system to boot) | `0x4ff000` |
+| `0x1f8000` | 256 KB | Neo Geo Pocket core | `0x488000` |
+| `0x238000` | 192 KB | Lynx core | `0x508000` |
+| `0x268000` | 92 KB | free | `0x568000` |
+| `0x27f000` | 4 KB | config sector (system to boot) | `0x5ff000` |
 | `0x280000` | 13.5 MB | FatFs `flash:` (the current rom in `flash:/rom/`, `flash:/config.bin`) | `0x600000` (10 MB) |
 
 Switching between a release and a debug build moves `flash:`: it is formatted again (the rom is copied
