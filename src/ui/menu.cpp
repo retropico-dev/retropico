@@ -36,59 +36,41 @@ Menu::Menu(const Utility::Vec2i &pos, const Utility::Vec2i &size) : Rectangle(po
     Menu::setOutlineColor(Red);
     Menu::setOutlineThickness(1);
 
-    auto h = static_cast<int16_t>(Menu::getSize().y / (8 + RETROPICO_HAS_SNES));
-    auto line = new MenuLine({0, 0, static_cast<int16_t>(Menu::getSize().x - 1), h},
-                             Io::File("res:/romfs/nes.bmp"), "NES");
-    line->setColor(Red);
-    line->setOutlineColor(Yellow);
-    m_lines.emplace_back(line);
-    Menu::add(line);
-
-    line = new MenuLine({0, static_cast<int16_t>(h + 1), static_cast<int16_t>(Menu::getSize().x - 1), h},
-                        Io::File("res:/romfs/gameboy.bmp"), "GAMEBOY");
-    m_lines.emplace_back(line);
-    Menu::add(line);
-
-    line = new MenuLine({0, static_cast<int16_t>(h * 2 - 1), static_cast<int16_t>(Menu::getSize().x - 1), h},
-                        Io::File("res:/romfs/sms.bmp"), "SMS");
-    m_lines.emplace_back(line);
-    Menu::add(line);
-
-    line = new MenuLine({0, static_cast<int16_t>(h * 3 - 1), static_cast<int16_t>(Menu::getSize().x - 1), h},
-                        Io::File("res:/romfs/gamegear.bmp"), "GAMEGEAR");
-    m_lines.emplace_back(line);
-    Menu::add(line);
-
-    line = new MenuLine({0, static_cast<int16_t>(h * 4 - 1), static_cast<int16_t>(Menu::getSize().x - 1), h},
-                        Io::File("res:/romfs/megadrive.bmp"), "GENESIS");
-    m_lines.emplace_back(line);
-    Menu::add(line);
-
+    // one line per system, in the order of s_line_cores (see below)
+    static const struct {
+        const char *icon;
+        const char *name;
+    } s_lines[] = {
+        {"res:/romfs/nes.bmp", "NES"},
+        {"res:/romfs/gameboy.bmp", "GAMEBOY"},
+        {"res:/romfs/sms.bmp", "SMS"},
+        {"res:/romfs/gamegear.bmp", "GAMEGEAR"},
+        {"res:/romfs/megadrive.bmp", "GENESIS"},
 #if RETROPICO_HAS_SNES
-    line = new MenuLine({0, static_cast<int16_t>(h * 5 - 1), static_cast<int16_t>(Menu::getSize().x - 1), h},
-                        Io::File("res:/romfs/snes.bmp"), "SNES");
-    m_lines.emplace_back(line);
-    Menu::add(line);
+        {"res:/romfs/snes.bmp", "SNES"},
 #endif
-
-    line = new MenuLine({0, static_cast<int16_t>(h * (5 + RETROPICO_HAS_SNES) - 1),
-                         static_cast<int16_t>(Menu::getSize().x - 1), h},
-                        Io::File("res:/romfs/pce.bmp"), "PCENGINE");
-    m_lines.emplace_back(line);
-    Menu::add(line);
-
-    line = new MenuLine({0, static_cast<int16_t>(h * (6 + RETROPICO_HAS_SNES) - 1),
-                         static_cast<int16_t>(Menu::getSize().x - 1), h},
-                        Io::File("res:/romfs/ngp.bmp"), "NEOGEO POCKET");
-    m_lines.emplace_back(line);
-    Menu::add(line);
-
-    line = new MenuLine({0, static_cast<int16_t>(h * (7 + RETROPICO_HAS_SNES) - 1),
-                         static_cast<int16_t>(Menu::getSize().x - 1), h},
-                        Io::File("res:/romfs/lynx.bmp"), "ATARI LYNX");
-    m_lines.emplace_back(line);
-    Menu::add(line);
-
+        {"res:/romfs/pce.bmp", "PCENGINE"},
+        {"res:/romfs/ngp.bmp", "NEOGEO POCKET"},
+        {"res:/romfs/lynx.bmp", "ATARI LYNX"},
+    };
+    const int count = sizeof(s_lines) / sizeof(s_lines[0]);
+    // rows fit the 16x16 icons; the menu shows as many as its height allows and scrolls (refresh)
+    m_line_height = 18;
+    m_visible_lines = Menu::getSize().y / m_line_height;
+    if (m_visible_lines < 1) m_visible_lines = 1;
+    if (m_visible_lines > count) m_visible_lines = count;
+    const auto h = m_line_height;
+    for (int i = 0; i < count; i++) {
+        auto line = new MenuLine({0, static_cast<int16_t>(h * i), static_cast<int16_t>(Menu::getSize().x - 1), h},
+                                 Io::File(s_lines[i].icon), s_lines[i].name);
+        if (i >= m_visible_lines) line->setVisibility(Visibility::Hidden);
+        if (i == 0) {
+            line->setColor(Red);
+            line->setOutlineColor(Yellow);
+        }
+        m_lines.emplace_back(line);
+        Menu::add(line);
+    }
 #warning "TODO: settings"
     /*
     line = new MenuLine({0, (int16_t) (h * 3 - 1), (int16_t) (getSize().x - 1), h},
@@ -156,7 +138,19 @@ uint8_t Menu::lineForCore(int core) {
     return 0;
 }
 
-void Menu::refresh() const {
+void Menu::refresh() {
+    // scroll so the selected line is visible
+    const int count = static_cast<int>(m_lines.size());
+    if (m_line_index < m_first_line) m_first_line = m_line_index;
+    if (m_line_index >= m_first_line + m_visible_lines) m_first_line = m_line_index - m_visible_lines + 1;
+    if (m_first_line > count - m_visible_lines) m_first_line = count - m_visible_lines;
+    if (m_first_line < 0) m_first_line = 0;
+    for (int i = 0; i < count; i++) {
+        const bool shown = i >= m_first_line && i < m_first_line + m_visible_lines;
+        m_lines.at(i)->setVisibility(shown ? Visibility::Visible : Visibility::Hidden);
+        if (shown) m_lines.at(i)->setPosition(0, static_cast<int16_t>((i - m_first_line) * m_line_height));
+    }
+
     Ui::getInstance()->getFiler()->setVisibility(Visibility::Visible);
     Ui::getInstance()->getSettings()->setVisibility(Visibility::Hidden);
     Ui::getInstance()->getFiler()->setCore(coreForLine(m_line_index));

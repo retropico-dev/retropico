@@ -52,22 +52,28 @@ void Filer::load() {
     for (int i = 0; i < ROMS_FOLDER_COUNT; i++) {
         // TODO: filtering
 #ifdef LINUX
-        m_files[i] = {
-            {"Super Game Test 11111111"}, {"Super Game Test 2"}, {"Super Game Test 3"},
-            {"Super Game Test 4"}, {"Super Game Test 5"}, {"Super Game Test 6"},
-            {"Super Game Test 7"}, {"Super Game Test 8"}, {"Super Game Test 9"},
-            {"Super Game Test 10"}, {"Super Game Test 11"}, {"Super Game Test 12"},
-        };
+        // test list, deliberately unsorted (the real list comes from the sd card, in directory order)
+        m_files[i].clear();
+        for (const char *name: {"Super Game Test 11111111", "super game test 2", "Super Game Test 3",
+                                "Super Game Test 10", "Super Game Test 5", "Super Game Test 6",
+                                "Super Game Test 7", "Super Game Test 8", "Super Game Test 9",
+                                "Super Game Test 4", "Super Game Test 11", "Super Game Test 12"}) {
+            m_files[i].add(name);
+        }
+        m_files[i].sort();
 #else
-        m_files[i] = Io::getList(Core::getRomsPath(i));
+        m_files[i].load(Core::getRomsPath(i));
 #endif
-        printf("Filer::load: loaded %lu roms from %s\r\n", m_files[i].size(), Core::getRomsPath(i).c_str());
+        printf("Filer::load: loaded %lu roms from %s\r\n", (unsigned long) m_files[i].size(), Core::getRomsPath(i).c_str());
     }
 
     // set current browsing directory (core) to latest one
-    m_core = static_cast<Core::Type>(Ui::getInstance()->getConfig()->getFilerCurrentCore());
-    setSelection(Ui::getInstance()->getConfig()->getFilerCurrentCoreIndex());
-    Ui::getInstance()->getMenu()->setSelection(Menu::lineForCore(m_core));
+    // (the menu goes through setCore(), which resets the selection: restore the selection after it.
+    // lineForCore() maps an unknown/out of range core, e.g. from a corrupt config, to the first line)
+    const int savedIndex = Ui::getInstance()->getConfig()->getFilerCurrentCoreIndex();
+    Ui::getInstance()->getMenu()->setSelection(
+        Menu::lineForCore(Ui::getInstance()->getConfig()->getFilerCurrentCore()));
+    setSelection(savedIndex);
 
     // set no rom message if needed
     const auto &empty = m_files[m_core].empty();
@@ -146,17 +152,20 @@ bool Filer::onInput(const uint16_t &buttons) {
         }
 
         // copy new rom
-        const auto file = m_files[m_core].at(m_file_index + m_highlight_index);
-        const std::string path = Core::getRomsPath(m_core) + "/" + file.name;
-        printf("Filer: copying %s to flash:/rom/%s\r\n", path.c_str(), file.name.c_str());
+        const std::string name = m_files[m_core].name(m_file_index + m_highlight_index);
+        const std::string path = Core::getRomsPath(m_core) + "/" + name;
+        printf("Filer: copying %s to flash:/rom/%s\r\n", path.c_str(), name.c_str());
         Ui::getInstance()->getOverlay()->getInfoBox()->show("Loading...", 0, p_platform);
-        auto success = Io::copy(path, "flash:/rom/" + file.name, [this](const uint8_t progress) {
-            if (progress % 5 == 0) {
-                //printf("copy: %i\r\n", progress);
-                const std::string msg = "Loading... " + std::to_string(progress) + "%";
-                Ui::getInstance()->getOverlay()->getInfoBox()->show(msg, 0, p_platform);
-            }
-        });
+        // redraw on every percent change: the percentage moves by 4 KB / rom size per step, so
+        // "every 5%" skipped most updates for many rom sizes (e.g. 7, 14, 21, 28, 35...)
+        int lastProgress = -1;
+        const auto onProgress = [this, &lastProgress](const uint8_t progress) {
+            if (progress == lastProgress) return;
+            lastProgress = progress;
+            const std::string msg = "Loading... " + std::to_string(progress) + "%";
+            Ui::getInstance()->getOverlay()->getInfoBox()->show(msg, 0, p_platform);
+        };
+        auto success = Io::copy(path, "flash:/rom/" + name, onProgress);
 
         // TODO: fix flash corruption / f_expand / bad code ?
         if (!success) {
@@ -164,13 +173,8 @@ bool Filer::onInput(const uint16_t &buttons) {
             printf("Filer: could not copy rom to flash, formating flash device...\r\n");
             Io::format(Io::Device::Flash);
             Io::create("flash:/rom/");
-            success = Io::copy(path, "flash:/rom/" + file.name, [this](const uint8_t progress) {
-                if (progress % 5 == 0) {
-                    //printf("copy: %i\r\n", progress);
-                    const std::string msg = "Loading... " + std::to_string(progress) + "%";
-                    Ui::getInstance()->getOverlay()->getInfoBox()->show(msg, 0, p_platform);
-                }
-            });
+            lastProgress = -1;
+            success = Io::copy(path, "flash:/rom/" + name, onProgress);
         }
 
         if (success) {
@@ -179,7 +183,9 @@ bool Filer::onInput(const uint16_t &buttons) {
             Ui::getInstance()->getConfig()->save();
 
             // write bootloader "config"
-            char magic[FLASH_SECTOR_SIZE];
+            // a whole flash sector: static (4 KB would overflow the core 0 stack) and zeroed
+            static char magic[FLASH_SECTOR_SIZE];
+            memset(magic, 0, sizeof(magic));
             if (m_core == Core::Type::Nes) {
                 strcpy(magic, "NES");
             } else if (m_core == Core::Type::Gb) {
@@ -218,7 +224,7 @@ void Filer::refresh() {
             p_lines[i]->setVisibility(Visibility::Hidden);
         } else {
             p_lines[i]->setVisibility(Visibility::Visible);
-            p_lines[i]->setString(m_files[m_core].at(i + m_file_index).name);
+            p_lines[i]->setString(m_files[m_core].name(i + m_file_index));
             if (i == m_highlight_index) {
                 p_lines[i]->setColor(Yellow);
                 p_lines[i]->setScroll(true);
@@ -235,20 +241,22 @@ void Filer::refresh() {
 }
 
 void Filer::setSelection(int index) {
-    if (index < m_max_lines / 2) {
+    const int count = static_cast<int>(m_files[m_core].size());
+    if (count <= 0) {
         m_file_index = 0;
         m_highlight_index = 0;
-    } else if (index > m_files[m_core].size() - m_max_lines / 2) {
-        m_highlight_index = m_max_lines - 1;
-        m_file_index = m_files[m_core].size() - 1 - m_highlight_index;
-        if (m_highlight_index >= m_files[m_core].size()) {
-            m_highlight_index = m_files[m_core].size() - 1;
-            m_file_index = 0;
-        }
-    } else {
-        m_highlight_index = m_max_lines / 2;
-        m_file_index = index - m_highlight_index;
+        return;
     }
+    if (index < 0) index = 0;
+    if (index >= count) index = count - 1;
+
+    // first visible line: the selection in the middle of the screen, clamped to the list
+    const int lines = count < m_max_lines ? count : m_max_lines;
+    int first = index - m_max_lines / 2;
+    if (first > count - lines) first = count - lines;
+    if (first < 0) first = 0;
+    m_file_index = first;
+    m_highlight_index = index - first;
 }
 
 void Filer::setCore(const Core::Type &core) {

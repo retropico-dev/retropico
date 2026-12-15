@@ -45,7 +45,8 @@ linked at its own flash offset. Only one of them runs at a time; switching is a 
 
 1. **Power on:** the bootloader (based on [pico-flashloader](https://github.com/rhulme/pico-flashloader))
    reads the *config sector*, which names the system to start (`"NES"`, `"MD"`, ...), and jumps to that
-   firmware. With no valid name, or with **DOWN held at power-on**, it starts the UI.
+   firmware. With no valid name, an invalid firmware in that bank, or with **UP held at power-on**, it
+   starts the UI.
 2. **UI:** browse the SD card (`sd:/roms/<system>`), pick a game. The UI copies the rom into the flash
    file system (`flash:/rom/`, as one contiguous file), writes the system name in the config sector
    and reboots.
@@ -104,7 +105,8 @@ bios/lynxboot.img   Lynx boot ROM (512 bytes)
 | D-pad, A, B, SELECT, START | the console's pad (each core maps them to its system) |
 | START + SELECT | save and quit to the UI |
 | VOL+ / VOL- | volume |
-| DOWN held at power-on | start the UI whatever the config sector says |
+| UP held at power-on | start the UI whatever the config sector says |
+| DOWN held at power-on | reboot into USB BOOTSEL mode (to flash a new `retropico.uf2`) |
 
 ## Building
 

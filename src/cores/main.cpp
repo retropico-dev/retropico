@@ -46,19 +46,23 @@ int main() {
     const auto core = new MBCore(ds);
 
     // retrieve rom from flash
+    // the rom the ui copied to flash; debug builds with a rom embedded in the firmware
+    // (romfs/rom.bin, see the cores' CMakeLists.txt) run that one instead
+    std::string path;
 #ifndef NDEBUG
-    Io::File file{"res:/romfs/rom.bin"};
-#else
-    const auto list = Io::getList("flash:/rom/");
-    if (list.empty()) {
-        core->getOverlay()->getInfoBox()->show("OOPS: ROM COULD NOT BE LOADED...", 1000 * 5, core);
-        // reboot to ui
-        core->reboot(FLASH_MAGIC_UI);
-    }
-    Io::File file{"flash:/rom/" + list[0].name};
+    if (Io::fileExists("res:/romfs/rom.bin")) path = "res:/romfs/rom.bin";
 #endif
+    if (path.empty()) {
+        const auto list = Io::getList("flash:/rom/");
+        if (list.empty()) {
+            core->getOverlay()->getInfoBox()->show("OOPS: ROM COULD NOT BE LOADED...", 1000 * 5, core);
+            core->reboot(FLASH_MAGIC_UI);
+            return 1;
+        }
+        path = "flash:/rom/" + list[0].name;
+    }
+    Io::File file{path};
 
-    // load rom
     if (!core->loadRom(file)) {
         core->getOverlay()->getInfoBox()->show("OOPS: ROM COULD NOT BE LOADED...", 1000 * 5, core);
         // reboot to ui

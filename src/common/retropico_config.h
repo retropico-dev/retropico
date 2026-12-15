@@ -42,6 +42,7 @@ namespace retropico {
         };
 
         Data m_data{};
+        Data m_saved{};     // what the file holds (save() skips unchanged data)
     };
 }
 

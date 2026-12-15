@@ -74,12 +74,10 @@ int startMainApplication() {
         // vector table and jump to the start of its code
 
         // First make sure we don't get retriggered
-        if (watchdog_hw->scratch[0] == FLASH_MAGIC1 || watchdog_hw->scratch[0] == ~FLASH_MAGIC1
-            || watchdog_hw->scratch[0] == FLASH_MAGIC_UI || watchdog_hw->scratch[0] == ~FLASH_MAGIC_UI
-            || watchdog_hw->scratch[0] == FLASH_MAGIC_NES || watchdog_hw->scratch[0] == ~FLASH_MAGIC_NES
-            || watchdog_hw->scratch[0] == FLASH_MAGIC_GB || watchdog_hw->scratch[0] == ~FLASH_MAGIC_GB
-            || watchdog_hw->scratch[0] == FLASH_MAGIC_SMS || watchdog_hw->scratch[0] == ~FLASH_MAGIC_SMS
-            || watchdog_hw->scratch[0] == FLASH_MAGIC_MD || watchdog_hw->scratch[0] == ~FLASH_MAGIC_MD) {
+        // (any of our magics: update request, or a "boot the ui / a core" request)
+        const uint32_t s = watchdog_hw->scratch[0];
+        if (s == FLASH_MAGIC1 || s == ~FLASH_MAGIC1
+            || (s >= FLASH_MAGIC_UI && s <= FLASH_MAGIC_LYNX) || (~s >= FLASH_MAGIC_UI && ~s <= FLASH_MAGIC_LYNX)) {
             watchdog_hw->scratch[0] = 0;
         }
 
@@ -237,6 +235,13 @@ int main(void) {
     } else if (scratch == ~FLASH_MAGIC1) {
         watchdog_hw->scratch[2]++;
     } else if (!startMainApplication()) {
+        // the selected core's bank is empty or corrupt (not flashed, or a core this chip doesn't
+        // have): start the ui rather than falling through to the bootrom
+        if (sAppStartOffset != XIP_BASE + (uint32_t) &__UI_START) {
+            printf("BL: core image at 0x%08lx is invalid, starting the ui\r\n", sAppStartOffset);
+            sAppStartOffset = XIP_BASE + (uint32_t) &__UI_START;
+            startMainApplication();
+        }
         printf("BL: startMainApplication failed...\r\n");
         // Tried and failed to start the main application so try to find
         // an update image

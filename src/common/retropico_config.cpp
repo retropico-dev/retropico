@@ -16,7 +16,18 @@ Config::Config() {
         Io::File file{RETROPICO_CFG_PATH};
         if (file.isOpen()) {
             printf("Config::Config: reading %s\r\n", RETROPICO_CFG_PATH);
-            file.read(0, sizeof(Data), reinterpret_cast<char *>(&m_data));
+            Data data{};
+            if (file.read(0, sizeof(Data), reinterpret_cast<char *>(&data)) == sizeof(Data)) {
+                // out of range values (corrupt file): keep the defaults for those
+                if (data.volume <= 100) m_data.volume = data.volume;
+                if (data.brightness <= 100) m_data.brightness = data.brightness;
+                m_data.filer_current_core = data.filer_current_core;   // checked by the ui (menu)
+                m_data.filer_current_core_index = data.filer_current_core_index;
+                m_saved = m_data;
+            } else {
+                printf("Config::Config: short or unreadable config file, using defaults\r\n");
+                m_saved.volume = 0xFF;  // never a valid value: the next save() rewrites the file
+            }
             printf("Config::Config: volume: %i\r\n", m_data.volume);
             printf("Config::Config: brightness: %i\r\n", m_data.brightness);
             printf("Config::Config: current filer core: %i\r\n", m_data.filer_current_core);
@@ -28,6 +39,14 @@ Config::Config() {
 }
 
 bool Config::save() {
+    // the file lives in flash: don't rewrite (erase/program) it when nothing changed
+    if (m_saved.volume == m_data.volume && m_saved.brightness == m_data.brightness
+        && m_saved.filer_current_core == m_data.filer_current_core
+        && m_saved.filer_current_core_index == m_data.filer_current_core_index
+        && Io::fileExists(RETROPICO_CFG_PATH)) {
+        return true;
+    }
+
     Io::File file{RETROPICO_CFG_PATH, Io::File::OpenMode::Write};
     if (!file.isOpen()) {
         printf("Config::save: ERROR - could not open file for writing (%s)\r\n", RETROPICO_CFG_PATH);
@@ -40,6 +59,7 @@ bool Config::save() {
         return false;
     }
 
+    m_saved = m_data;
     printf("Config::save: config saved successfully to %s\r\n", RETROPICO_CFG_PATH);
 
     return true;

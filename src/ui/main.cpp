@@ -83,7 +83,8 @@ Ui::Ui(Platform *p) : Rectangle({1, 1},
     Ui::add(p_settings);
 
     // add menu
-    p_menu = new Menu({-1, (int16_t) (Ui::getSize().y / 2)}, {150 / 2, 192 / 2});
+    // 6 rows of 18 px (16 px icons), wide enough for "NEOGEO POCKET"
+    p_menu = new Menu({-1, (int16_t) (Ui::getSize().y / 2)}, {108, 108});
     p_menu->setOrigin(Origin::Left);
     p_menu->setVisibility(Visibility::Hidden);
     Ui::add(p_menu);

@@ -9,6 +9,7 @@
 #include "widget.h"
 #include "text.h"
 #include "../cores/core.h"
+#include "romlist.h"
 
 #define ROMS_FOLDER_COUNT 9   // one per Core::Type (nes, gb, sms, gg, md, snes, pce, ngp, lynx)
 
@@ -25,16 +26,17 @@ namespace retropico {
 
         [[nodiscard]] bool isDone() const { return m_done; }
 
-        bool isEmpty() {
+        // true when no system has any rom
+        bool isEmpty() const {
             for (const auto &list: m_files) {
-                if (list.empty()) return false;
+                if (!list.empty()) return false;
             }
 
             return true;
         }
 
     private:
-        std::vector<p2d::Io::File::Info> m_files[ROMS_FOLDER_COUNT];
+        RomList m_files[ROMS_FOLDER_COUNT];   // sorted, compact (see romlist.h)
         p2d::Platform *p_platform;
         Core::Type m_core = Core::Type::Nes;
         int m_max_lines = 0;

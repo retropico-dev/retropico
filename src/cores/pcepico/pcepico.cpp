@@ -272,12 +272,17 @@ bool in_ram(PCEPico::loop)() {
     // behind real time; faster frames pay the lag back first
     static int32_t lag_us;
     const int32_t frame_us = 16715;   // 59.83 Hz
-    pce.skip_render = lag_us > frame_us / 2 && !pce.skip_render;
+    // lag = whole loop period (emulation, audio output, input, ...) against real time: when the
+    // core keeps up, play() blocking on the audio output paces the loop and the lag stays ~0.
+    // Audio blocks per buffer, so periods come irregularly: allow a frame of credit so they average.
+    static uint64_t t_prev;
     const uint64_t t0 = time_us_64();
-    pce_run_frame();
-    lag_us += (int32_t) (time_us_64() - t0) - frame_us;
-    if (lag_us < 0) lag_us = 0;
+    if (t_prev) lag_us += (int32_t) (t0 - t_prev) - frame_us;
+    t_prev = t0;
+    if (lag_us < -frame_us) lag_us = -frame_us;
     if (lag_us > 100000) lag_us = 100000;
+    pce.skip_render = lag_us > frame_us / 2 && !pce.skip_render;
+    pce_run_frame();
 #else
     pce_run_frame();
     if (getOverlay()->isVisible()) getOverlay()->onDraw({});

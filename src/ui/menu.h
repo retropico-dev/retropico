@@ -33,8 +33,11 @@ namespace retropico {
     private:
         std::vector<MenuLine *> m_lines;
         int8_t m_line_index = 0;
+        int16_t m_line_height = 0;
+        int m_visible_lines = 0;    // the list scrolls: more systems than rows fit on the screen
+        int m_first_line = 0;
 
-        void refresh() const;
+        void refresh();
 
         bool onInput(const uint16_t &buttons) override;
     };
