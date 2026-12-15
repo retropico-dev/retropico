@@ -4,13 +4,13 @@
 # set by retropico's CMakeLists.txt for each layout): keep __FLASHLOADER_END below the config sector.
 
 # Debug layout (CMAKE_BUILD_TYPE=Debug): bigger banks for unoptimized code (rp2040 -Og: md 867 KB,
-# pce 336 KB, lynx 154 KB with USB stdio).
+# nes 592 KB, pce 336 KB, gb 301 KB, ui 198 KB, ngp 194 KB, sms 162 KB, lynx 154 KB, with USB stdio).
 
 __FLASHLOADER_START = 0;
 __FLASHLOADER_LENGTH = 32k;
 __UI_START = __FLASHLOADER_START + __FLASHLOADER_LENGTH;
 __NES_START = __UI_START + 512k;                    # 512k for ui
-__GB_START = __NES_START + 512k;                    # 512k for nes
+__GB_START = __NES_START + 768k;                    # 768k for nes
 __SMS_START = __GB_START + 512k;                    # 512k for gb
 __MD_START = __SMS_START + 512k;                    # 512k for sms
 __SNES_START = __MD_START + 1024k;                   # 1024k for md
@@ -18,4 +18,4 @@ __PCE_START = __SNES_START + 1024k;                  # 1024k for snes
 __NGP_START = __PCE_START + 512k;                   # 512k for pce
 __LYNX_START = __NGP_START + 512k;                  # 512k for ngp
 __FLASHLOADER_END = __LYNX_START + 384k;            # 384k for lynx
-# ends at 5536k (0x568000); config sector 0x5ff000, "flash:" from 0x600000 (6 MB)
+# ends at 5792k (0x5a8000); config sector 0x5ff000, "flash:" from 0x600000 (6 MB)
