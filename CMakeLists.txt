@@ -19,12 +19,12 @@ option(PICO_DEBUG_USB "Pico usb debug" OFF)
 # The config sector is the last sector before the "flash:" FatFs, which takes the rest of the flash.
 if (CMAKE_BUILD_TYPE STREQUAL "Debug")
     set(RETROPICO_MEMMAP_DEFINES memmap_defines_debug.ld)
-    set(PICO2D_FLASH_OFFSET_CACHE "0x600000" CACHE STRING "" FORCE)   # no raw cache area
-    set(PICO2D_FLASH_OFFSET_FATFS "0x600000" CACHE STRING "" FORCE)
+    set(PICO2D_FLASH_OFFSET_CACHE "0x680000" CACHE STRING "" FORCE)   # no raw cache area
+    set(PICO2D_FLASH_OFFSET_FATFS "0x680000" CACHE STRING "" FORCE)
 else ()
     set(RETROPICO_MEMMAP_DEFINES memmap_defines.ld)
-    set(PICO2D_FLASH_OFFSET_CACHE "0x280000" CACHE STRING "" FORCE)   # no raw cache area
-    set(PICO2D_FLASH_OFFSET_FATFS "0x280000" CACHE STRING "" FORCE)
+    set(PICO2D_FLASH_OFFSET_CACHE "0x2d0000" CACHE STRING "" FORCE)   # no raw cache area
+    set(PICO2D_FLASH_OFFSET_FATFS "0x2d0000" CACHE STRING "" FORCE)
 endif ()
 
 add_subdirectory(${CMAKE_SOURCE_DIR}/external/misc/libpico2d)
@@ -87,6 +87,12 @@ add_subdirectory(src/cores/lynxpico)
 if (PLATFORM_LINUX OR NOT PICO_PLATFORM STREQUAL "rp2040")
     set(RETROPICO_SNES ON)
     add_subdirectory(src/cores/snespico)
+endif ()
+
+# retropico-cps1 (cpspico core, Capcom CPS1 / CPS1.5, RP2350 / Linux: needs 520 KB of RAM)
+if (PLATFORM_LINUX OR NOT PICO_PLATFORM STREQUAL "rp2040")
+    set(RETROPICO_CPS1 ON)
+    add_subdirectory(src/cores/cpspico)
 endif ()
 
 # microboy-bootloader

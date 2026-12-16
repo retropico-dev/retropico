@@ -11,7 +11,7 @@
 #include "../cores/core.h"
 #include "romlist.h"
 
-#define ROMS_FOLDER_COUNT 9   // one per Core::Type (nes, gb, sms, gg, md, snes, pce, ngp, lynx)
+#define ROMS_FOLDER_COUNT 10  // one per Core::Type (nes, gb, sms, gg, md, snes, pce, ngp, lynx, cps1)
 
 namespace retropico {
     class Filer : public p2d::Widget {

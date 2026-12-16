@@ -77,7 +77,7 @@ int startMainApplication() {
         // (any of our magics: update request, or a "boot the ui / a core" request)
         const uint32_t s = watchdog_hw->scratch[0];
         if (s == FLASH_MAGIC1 || s == ~FLASH_MAGIC1
-            || (s >= FLASH_MAGIC_UI && s <= FLASH_MAGIC_LYNX) || (~s >= FLASH_MAGIC_UI && ~s <= FLASH_MAGIC_LYNX)) {
+            || (s >= FLASH_MAGIC_UI && s <= FLASH_MAGIC_CPS1) || (~s >= FLASH_MAGIC_UI && ~s <= FLASH_MAGIC_CPS1)) {
             watchdog_hw->scratch[0] = 0;
         }
 
@@ -157,6 +157,10 @@ uint32_t get_core_offset() {
         return XIP_BASE + (uint32_t) &__NGP_START;
     } else if (memcmp(data, "LYNX", 5) == 0) {
         return XIP_BASE + (uint32_t) &__LYNX_START;
+#if !PICO_RP2040
+    } else if (memcmp(data, "CPS1", 5) == 0) {
+        return XIP_BASE + (uint32_t) &__CPS1_START;
+#endif
     }
 
     return XIP_BASE + (uint32_t) &__UI_START;
@@ -197,6 +201,13 @@ int isRomInFlash() {
 int main(void) {
     const tFlashHeader *header;
     uint32_t eraseLength = 0;
+
+#if defined(GPIO_PIN_PWR_HOLD) && GPIO_PIN_PWR_HOLD > -1
+    /* power latch: keep the board powered */
+    gpio_init(GPIO_PIN_PWR_HOLD);
+    gpio_set_dir(GPIO_PIN_PWR_HOLD, GPIO_OUT);
+    gpio_put(GPIO_PIN_PWR_HOLD, true);
+#endif
 
 #if defined(PICO_DEBUG_UART) || defined(PICO_DEBUG_USB)
     stdio_init_all();

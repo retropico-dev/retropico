@@ -35,6 +35,7 @@ Each system is its own emulator, written for the RP2040 / RP2350 and kept in its
 | Neo Geo Pocket / Color | [ngppico](https://github.com/retropico-dev/retropico-ngp) | ✓ | ✓ | needs the BIOS |
 | Atari Lynx | [lynxpico](https://github.com/retropico-dev/retropico-lynx) | ✓ | ✓ | needs the boot ROM |
 | Super Nintendo | [snespico](https://github.com/retropico-dev/retropico-snes) | | ✓ | Super FX, DSP-1, S-RTC, ... |
+| Capcom CPS1 / CPS1.5 | [cpspico](https://github.com/retropico-dev/retropico-cps1) | | ✓ | `.cps` packs, see below |
 
 Each core's README lists what is emulated, the supported mappers / chips and the expected speed.
 
@@ -79,12 +80,14 @@ to link. The FatFs offset is passed to libpico2d (`PICO2D_FLASH_OFFSET_FATFS`) b
 | `0x1b8000` | 256 KB | PC Engine core | `0x448000` |
 | `0x1f8000` | 256 KB | Neo Geo Pocket core | `0x4c8000` |
 | `0x238000` | 192 KB | Lynx core | `0x548000` |
-| `0x268000` | 92 KB | free | `0x5a8000` |
-| `0x27f000` | 4 KB | config sector (system to boot) | `0x5ff000` |
-| `0x280000` | 13.5 MB | FatFs `flash:` (the current rom in `flash:/rom/`, `flash:/config.bin`) | `0x600000` (10 MB) |
+| `0x268000` | 384 KB | CPS1 core (RP2350 only) | `0x5a8000` |
+| `0x2c8000` | 28 KB | free | `0x668000` |
+| `0x2cf000` | 4 KB | config sector (system to boot) | `0x67f000` |
+| `0x2d0000` | 13.2 MB | FatFs `flash:` (the current rom in `flash:/rom/`, `flash:/config.bin`) | `0x680000` (9.5 MB) |
 
 Switching between a release and a debug build moves `flash:`: it is formatted again (the rom is copied
-again from the SD card). A new system needs a bank in both layouts, a `memmap_<system>.ld`, an entry in
+again from the SD card). Relaunching the game already in `flash:/rom/` skips the copy (same name, size,
+first and last 4 KB). A new system needs a bank in both layouts, a `memmap_<system>.ld`, an entry in
 the bootloader's `get_core_offset()` and in the UI.
 
 ## SD card layout
@@ -92,11 +95,17 @@ the bootloader's `get_core_offset()` and in the UI.
 FAT32 card:
 
 ```
-roms/nes  roms/gb  roms/sms  roms/gg  roms/md  roms/snes  roms/pce  roms/ngp  roms/lynx
+roms/nes  roms/gb  roms/sms  roms/gg  roms/md  roms/snes  roms/pce  roms/ngp  roms/lynx  roms/cps1
 saves/<system>      sram and save states, written by the cores
 bios/ngp.bin        Neo Geo Pocket Color BIOS
 bios/lynxboot.img   Lynx boot ROM (512 bytes)
 ```
+
+CPS1 games are `.cps` packs, made on a PC from MAME zips with cpspico's
+[`tools/cps1pack.py`](https://github.com/retropico-dev/retropico-cps1/blob/main/tools/cps1pack.py)
+(`cps1pack.py ffight.zip -o ffight.cps`; QSound games also need `qsound.zip`). A pack takes 2–8 MB of
+the `flash:` space; the first launch copies it there, which takes a while for the big ones.
+In game: A = button 1, B = button 2, SELECT = coin, START = start.
 
 ## Controls
 
@@ -122,7 +131,7 @@ cmake --build build -j
 
 `build/retropico.uf2` contains the bootloader, the UI and every core at their offsets (merged by
 `src/bootloader/uf2tool.py`): copy it to the board in BOOTSEL mode. For an RP2350, set
-`-DPICO_BOARD=<your 16 MB RP2350 board>`.
+`-DPICO_BOARD=<your 16 MB RP2350 board>` (the RP2350 [pinout](#pinout) is then used).
 
 | Option | Default | |
 |---|---|---|
@@ -132,7 +141,9 @@ cmake --build build -j
 | `PICO_PSRAM` | OFF | PSRAM support |
 | `PICO_DISPLAY_ROTATION` | 0 | LCD rotation |
 
-The pins are set in libpico2d (see its README).
+The pins come from libpico2d: `PICO2D_PINOUT` picks the [pinout](#pinout) (`rp2040` or `rp2350`, by
+default from the chip), and any single pin can be changed with `-DGPIO_PIN_<NAME>=<gpio>` (`-1` = not
+connected), for example `-DGPIO_PIN_LCD_BL=13`. The bootloader uses the same pins.
 
 **Linux** (SDL2, for development):
 
@@ -147,6 +158,37 @@ the SD card the image `sd.img` (FAT, created in the working directory if missing
 I use [JetBrains CLion](https://www.jetbrains.com/clion/) IDE for all my open sources projects, thanks for the support !
 
 ## Hardware
+
+### Pinout
+
+The LCD (ST7789, SPI driven by PIO), the SD card (SPI driven by PIO) and the amplifier (I2S) can use
+any free GPIOs, except that I2S LRCLK must be BCLK + 1. Buttons are active low with the internal pull-ups.
+
+| Function | `GPIO_PIN_` name | RP2040 board | RP2350 board |
+|---|---|:-:|:-:|
+| LCD SCK | `LCD_CLK` | 5 | 10 |
+| LCD MOSI | `LCD_DIN` | 4 | 11 |
+| LCD DC | `LCD_DC` | 2 | 8 |
+| LCD CS | `LCD_CS` | 1 | 9 |
+| LCD RESET | `LCD_RST` | 3 | - (software reset) |
+| LCD backlight | `LCD_BL` | 0 | 13 |
+| SD SCK | `SD_CLK` | 22 | 18 |
+| SD MOSI | `SD_MOSI` | 21 | 19 |
+| SD MISO | `SD_MISO` | 27 | 20 |
+| SD CS | `SD_CS` | 26 | 23 |
+| I2S DIN | `AUDIO_DATA` | 20 | 24 |
+| I2S BCLK | `AUDIO_CLOCK` | 18 | 25 |
+| I2S LRCLK | `AUDIO_LRC` | 19 | 26 |
+| UP / DOWN / LEFT / RIGHT | `BTN_UP` ... | 8 / 10 / 9 / 11 | 1 / 2 / 3 / 4 |
+| A / B | `BTN_A` / `BTN_B` | 15 / 14 | 5 / 6 |
+| SELECT / START | `BTN_SELECT` / `BTN_START` | 12 / 13 | 16 / 15 |
+| VOL+ / VOL- | `BTN_VOL_UP` / `BTN_VOL_DOWN` | 6 / 7 | 21 (R) / 22 (L) |
+| Power latch (driven high at boot) | `PWR_HOLD` | - | 28 |
+| Battery voltage (ADC) | `PICO_VSYS_PIN` (board) | 29 | 29 |
+| Debug UART TX / RX (`PICO_DEBUG_UART`) | | 16 / 17 | 0 / - |
+
+On the RP2350 board, these are wired but not used yet: X (7), Y (14), power button (12), LCD TE (17) and
+charge status (27). The L and R shoulder buttons are the volume buttons.
 
 ### PCB
 

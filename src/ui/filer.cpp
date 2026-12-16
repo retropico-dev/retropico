@@ -83,6 +83,23 @@ void Filer::load() {
     refresh();
 }
 
+// same size and same first / last 4 KB: the rom in flash is the one on the sd card. The flash copy
+// is memory mapped (the copy is contiguous), so only the sd card side is read.
+static bool isSameFile(const std::string &sdPath, const std::string &flashPath) {
+    const Io::File src(sdPath);
+    const Io::File dst(flashPath);
+    const uint32_t size = src.getLength();
+    if (!src.isOpen() || !dst.isOpen() || !dst.getPtr() || size == 0 || dst.getLength() != size) return false;
+    static char buf[4096];
+    const uint32_t chunk = size < sizeof(buf) ? size : sizeof(buf);
+    const uint32_t offsets[2] = {0, size - chunk};
+    for (const uint32_t offset: offsets) {
+        if (src.read(offset, chunk, buf) != (int32_t) chunk) return false;
+        if (memcmp(buf, dst.getPtr() + offset, chunk) != 0) return false;
+    }
+    return true;
+}
+
 bool Filer::onInput(const uint16_t &buttons) {
     if (!isVisible() || Ui::getInstance()->getMenu()->isVisible()) return false;
 
@@ -144,17 +161,25 @@ bool Filer::onInput(const uint16_t &buttons) {
         }
         */
 
-        // remove old rom
+        const std::string name = m_files[m_core].name(m_file_index + m_highlight_index);
+        const std::string path = Core::getRomsPath(m_core) + "/" + name;
+
+        // the same rom already in flash (relaunching a game): no copy. Big roms (CPS1 packs are up
+        // to 8 MB) take long to write, and every write wears the flash.
+        bool inFlash = false;
         const auto list = Io::getList("flash:/rom/");
+        if (list.size() == 1 && list[0].name == name) inFlash = isSameFile(path, "flash:/rom/" + name);
+
+        // remove old rom
         for (auto &f: list) {
+            if (inFlash) break;
             printf("Filer: deleting previous rom (%s)\r\n", std::string("flash:/rom/" + f.name).c_str());
             Io::remove("flash:/rom/" + f.name);
         }
 
         // copy new rom
-        const std::string name = m_files[m_core].name(m_file_index + m_highlight_index);
-        const std::string path = Core::getRomsPath(m_core) + "/" + name;
-        printf("Filer: copying %s to flash:/rom/%s\r\n", path.c_str(), name.c_str());
+        if (inFlash) printf("Filer: %s is already in flash\r\n", path.c_str());
+        else printf("Filer: copying %s to flash:/rom/%s\r\n", path.c_str(), name.c_str());
         Ui::getInstance()->getOverlay()->getInfoBox()->show("Loading...", 0, p_platform);
         // redraw on every percent change: the percentage moves by 4 KB / rom size per step, so
         // "every 5%" skipped most updates for many rom sizes (e.g. 7, 14, 21, 28, 35...)
@@ -165,7 +190,7 @@ bool Filer::onInput(const uint16_t &buttons) {
             const std::string msg = "Loading... " + std::to_string(progress) + "%";
             Ui::getInstance()->getOverlay()->getInfoBox()->show(msg, 0, p_platform);
         };
-        auto success = Io::copy(path, "flash:/rom/" + name, onProgress);
+        auto success = inFlash || Io::copy(path, "flash:/rom/" + name, onProgress);
 
         // TODO: fix flash corruption / f_expand / bad code ?
         if (!success) {
@@ -200,6 +225,8 @@ bool Filer::onInput(const uint16_t &buttons) {
                 strcpy(magic, "NGP");
             } else if (m_core == Core::Type::Lynx) {
                 strcpy(magic, "LYNX");
+            } else if (m_core == Core::Type::Cps1) {
+                strcpy(magic, "CPS1");
             } else {
                 strcpy(magic, "SMS");
             }

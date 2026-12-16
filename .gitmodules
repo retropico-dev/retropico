@@ -31,3 +31,6 @@
 [submodule "external/cores/lynxpico"]
 	path = external/cores/lynxpico
 	url = https://github.com/retropico-dev/retropico-lynx.git
+[submodule "external/cores/cpspico"]
+	path = external/cores/cpspico
+	url = https://github.com/retropico-dev/retropico-cps1.git

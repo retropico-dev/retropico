@@ -28,25 +28,13 @@ set(BOOTLOADER_LIBS
         pico_stdlib
 )
 set(BOOTLOADER_FLAGS
-        -DPICO_DEFAULT_UART_TX_PIN=16
-        -DPICO_DEFAULT_UART_RX_PIN=17
         #-DBTN_PIN_VOL_D=-1
         -Wall -Wextra -Wno-ignored-qualifiers -Os
 )
 
 if (NOT PLATFORM_LINUX)
-    # INPUTS GPIO
-    add_gpio_definition(BOOTLOADER_FLAGS "GPIO_PIN_BTN_VOL_UP" "6")
-    add_gpio_definition(BOOTLOADER_FLAGS "GPIO_PIN_BTN_VOL_DOWN" "7")
-    add_gpio_definition(BOOTLOADER_FLAGS "GPIO_PIN_BTN_UP" "8")
-    add_gpio_definition(BOOTLOADER_FLAGS "GPIO_PIN_BTN_LEFT" "9")
-    add_gpio_definition(BOOTLOADER_FLAGS "GPIO_PIN_BTN_DOWN" "10")
-    add_gpio_definition(BOOTLOADER_FLAGS "GPIO_PIN_BTN_RIGHT" "11")
-    add_gpio_definition(BOOTLOADER_FLAGS "GPIO_PIN_BTN_SELECT" "12")
-    add_gpio_definition(BOOTLOADER_FLAGS "GPIO_PIN_BTN_START" "13")
-    add_gpio_definition(BOOTLOADER_FLAGS "GPIO_PIN_BTN_A" "15")
-    add_gpio_definition(BOOTLOADER_FLAGS "GPIO_PIN_BTN_B" "14")
-    add_gpio_definition(BOOTLOADER_FLAGS "GPIO_PIN_BTN_SLEEP" "17")
+    # gpio pinout, shared with libpico2d (its cmake/GpioConfig.cmake)
+    add_pico2d_gpio_definitions(BOOTLOADER_FLAGS)
 
     # picoprobe debug
     if (PICO_DEBUG_UART)
@@ -92,6 +80,10 @@ if (NOT PLATFORM_LINUX)
     list(APPEND RETROPICO_APPS_DEPS ${CMAKE_PROJECT_NAME}-ngp)
     list(APPEND RETROPICO_APPS_UF2 ${CMAKE_BINARY_DIR}/src/cores/lynxpico/${CMAKE_PROJECT_NAME}-lynx.uf2)
     list(APPEND RETROPICO_APPS_DEPS ${CMAKE_PROJECT_NAME}-lynx)
+    if (RETROPICO_CPS1)
+        list(APPEND RETROPICO_APPS_UF2 ${CMAKE_BINARY_DIR}/src/cores/cpspico/${CMAKE_PROJECT_NAME}-cps1.uf2)
+        list(APPEND RETROPICO_APPS_DEPS ${CMAKE_PROJECT_NAME}-cps1)
+    endif ()
 
     find_package(Python3 REQUIRED COMPONENTS Interpreter)
     add_custom_command(OUTPUT ${COMPLETE_UF2}

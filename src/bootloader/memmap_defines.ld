@@ -5,7 +5,7 @@
 
 # Release layout (default), real flash footprint of the release builds + ~25% headroom
 # (RP2040 / RP2350 KB: ui 194/195, nes 164/162, gb 136/135, sms 151/149, md 303/302, snes -/~326,
-#  pce 173/169, ngp 184/181, lynx 143/141).
+#  pce 173/169, ngp 184/181, lynx 143/141, cps1 -/~300).
 __FLASHLOADER_START = 0;
 __FLASHLOADER_LENGTH = 32k;
 __UI_START = __FLASHLOADER_START + __FLASHLOADER_LENGTH;
@@ -17,5 +17,6 @@ __SNES_START = __MD_START + 384k;                   # 384k for md
 __PCE_START = __SNES_START + 448k;                  # 448k for snes
 __NGP_START = __PCE_START + 256k;                   # 256k for pce
 __LYNX_START = __NGP_START + 256k;                  # 256k for ngp
-__FLASHLOADER_END = __LYNX_START + 192k;            # 192k for lynx
-# ends at 2464k (0x268000); config sector 0x27f000, "flash:" from 0x280000 (2.5 MB, 13.5 MB of 16)
+__CPS1_START = __LYNX_START + 192k;                 # 192k for lynx
+__FLASHLOADER_END = __CPS1_START + 384k;            # 384k for cps1 (RP2350 only)
+# ends at 2848k (0x2c8000); config sector 0x2cf000, "flash:" from 0x2d0000 (2.8 MB, 13.2 MB of 16)
