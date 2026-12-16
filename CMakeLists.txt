@@ -89,10 +89,23 @@ if (PLATFORM_LINUX OR NOT PICO_PLATFORM STREQUAL "rp2040")
     add_subdirectory(src/cores/snespico)
 endif ()
 
-# retropico-cps1 (cpspico core, Capcom CPS1 / CPS1.5, RP2350 / Linux: needs 520 KB of RAM)
+# arcade cores (RP2350 / Linux: they need 520 KB of RAM). Standalone: not in retropico.uf2. Each one is
+# exported as <build>/sdcard/cores/<ext>.bin, the extension of its game packs: copy them to sd:/cores.
+# The UI writes the core of the game being launched to the arcade bank (src/bootloader/memmap_arcade.ld).
+function(retropico_export_arcade_core target ext)
+    if (NOT PLATFORM_LINUX AND PICO_USE_BOOTLOADER)
+        add_custom_command(TARGET ${target} POST_BUILD
+                COMMAND ${CMAKE_COMMAND} -E make_directory ${CMAKE_BINARY_DIR}/sdcard/cores
+                COMMAND ${CMAKE_OBJCOPY} -O binary $<TARGET_FILE:${target}> ${CMAKE_BINARY_DIR}/sdcard/cores/${ext}.bin
+                COMMENT "arcade core: sdcard/cores/${ext}.bin"
+                VERBATIM)
+    endif ()
+endfunction()
+
 if (PLATFORM_LINUX OR NOT PICO_PLATFORM STREQUAL "rp2040")
-    set(RETROPICO_CPS1 ON)
-    add_subdirectory(src/cores/cpspico)
+    set(RETROPICO_ARCADE ON)
+    add_subdirectory(src/cores/cpspico)     # Capcom CPS1 / CPS1.5 (.cps)
+    add_subdirectory(src/cores/tokipico)    # Toki, TAD 1989 (.tok)
 endif ()
 
 # microboy-bootloader

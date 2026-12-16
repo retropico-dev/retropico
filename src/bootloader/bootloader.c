@@ -3,7 +3,7 @@
 //
 // SPDX-License-Identifier: BSD-3-Clause
 //
-// Flashloader for the RP2040
+// Flashloader for the RP2040 / RP2350
 //
 // If there is no new application to be flashed (according to the watchdog
 // scratch registers), the flashloader will simply transfer control to the
@@ -61,6 +61,24 @@ bi_decl(bi_program_version_string("1.10"));
 
 #define bl2crc(x)      (*((uint32_t*)(((uint32_t)(x) + 0xfc))))
 
+// An application image (the ui or a core, in its bank):
+// - RP2040: a 256 byte boot2 block (CRC-32 of its first 252 bytes at 0xfc), the vector table after it
+// - RP2350: no boot2, the vector table is at the start: initial stack in SRAM, reset handler in the
+//   flash the image runs from (base: where it is, or will be, flashed)
+#ifdef PICO_RP2350
+#define APP_VECTORS 0
+static bool app_image_valid(uint32_t image, uint32_t base) {
+    const uint32_t *v = (const uint32_t *) image;
+    return v[0] >= 0x20000000u && v[0] <= 0x20082000u && v[1] > base && v[1] < XIP_BASE + PICO_FLASH_SIZE_BYTES;
+}
+#else
+#define APP_VECTORS 0x100
+static bool app_image_valid(uint32_t image, uint32_t base) {
+    (void) base;
+    return crc32((const void *) image, 252, 0xffffffff) == bl2crc(image);
+}
+#endif
+
 // The maximum number of times the flashloader will try to flash an image
 // before it gives up and boots in the bootrom bootloader
 static const uint32_t sMaxRetries = 3;
@@ -69,7 +87,7 @@ static const uint32_t sMaxRetries = 3;
 // Start the main application if its boot2 image is valid.
 // Will not return unless the image is invalid
 int startMainApplication() {
-    if (crc32((const void *) sAppStartOffset, 252, 0xffffffff) == bl2crc(sAppStartOffset)) {
+    if (app_image_valid(sAppStartOffset, sAppStartOffset)) {
         // Main application appears to be OK so we can map the application's
         // vector table and jump to the start of its code
 
@@ -77,7 +95,7 @@ int startMainApplication() {
         // (any of our magics: update request, or a "boot the ui / a core" request)
         const uint32_t s = watchdog_hw->scratch[0];
         if (s == FLASH_MAGIC1 || s == ~FLASH_MAGIC1
-            || (s >= FLASH_MAGIC_UI && s <= FLASH_MAGIC_CPS1) || (~s >= FLASH_MAGIC_UI && ~s <= FLASH_MAGIC_CPS1)) {
+            || (s >= FLASH_MAGIC_UI && s <= FLASH_MAGIC_ARCADE) || (~s >= FLASH_MAGIC_UI && ~s <= FLASH_MAGIC_ARCADE)) {
             watchdog_hw->scratch[0] = 0;
         }
 
@@ -94,9 +112,9 @@ int startMainApplication() {
             "bx r1\n"
             :
 #ifdef PICO_RP2350
-            : [start] "r"(sAppStartOffset + 0x100), [vtable] "X"(PPB_BASE + M33_VTOR_OFFSET)
+            : [start] "r"(sAppStartOffset + APP_VECTORS), [vtable] "X"(PPB_BASE + M33_VTOR_OFFSET)
 #else
-            : [start] "r"(sAppStartOffset + 0x100), [vtable] "X"(PPB_BASE + M0PLUS_VTOR_OFFSET)
+            : [start] "r"(sAppStartOffset + APP_VECTORS), [vtable] "X"(PPB_BASE + M0PLUS_VTOR_OFFSET)
 #endif
             :
         );
@@ -158,8 +176,9 @@ uint32_t get_core_offset() {
     } else if (memcmp(data, "LYNX", 5) == 0) {
         return XIP_BASE + (uint32_t) &__LYNX_START;
 #if !PICO_RP2040
-    } else if (memcmp(data, "CPS1", 5) == 0) {
-        return XIP_BASE + (uint32_t) &__CPS1_START;
+    } else if (memcmp(data, "ARCADE", 7) == 0 || memcmp(data, "CPS1", 5) == 0) {
+        // the arcade bank: the standalone core the UI wrote for the current game ("CPS1": older config)
+        return XIP_BASE + (uint32_t) &__ARCADE_START;
 #endif
     }
 
@@ -272,7 +291,7 @@ int main(void) {
         if ((header->magic1 == FLASH_MAGIC1) &&
             (header->magic2 == FLASH_MAGIC2) &&
             (crc32(header->data, header->length, 0xffffffff) == header->crc32) &&
-            (crc32(header->data, 252, 0xffffffff) == bl2crc(header->data))) {
+            app_image_valid((uint32_t) header->data, sAppStartOffset)) {
             // Round up erase length to next 4k boundary
             eraseLength = (header->length + 4095) & 0xfffff000;
 

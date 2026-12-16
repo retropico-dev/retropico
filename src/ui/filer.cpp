@@ -7,6 +7,72 @@
 #include "retropico_colors.h"
 #include "../bootloader/bootloader.h"
 
+#include <functional>
+
+
+// Arcade games: their core is sd:/cores/<ext>.bin (the game file's extension, lowercase), a standalone
+// firmware linked for the arcade bank (src/bootloader/memmap_arcade.ld). Writes it to the bank, only the
+// sectors that differ (relaunching a game of the same core writes nothing). Returns an error message,
+// empty when the bank holds the core.
+static std::string installArcadeCore(const std::string &rom, const std::function<void(uint8_t)> &onProgress) {
+    const auto dot = rom.rfind('.');
+    if (dot == std::string::npos) return "unknown game type";
+    std::string ext = rom.substr(dot + 1);
+    for (auto &c: ext) c = (char) tolower((unsigned char) c);
+#ifdef LINUX
+    // Linux: the cores are separate programs
+    (void) onProgress;
+    return "";
+#else
+    const std::string corePath = "sd:/cores/" + ext + ".bin";
+    const p2d::Io::File file(corePath);
+    if (!file.isOpen()) return "core " + ext + ".bin not found in sd:/cores";
+    const auto bank = (uint32_t) &__ARCADE_START;
+    const uint32_t bankSize = (uint32_t) &__FLASHLOADER_END - bank;
+    const uint32_t size = file.getLength();
+    if (size < 0x200 || size > bankSize) return "core " + ext + ".bin: bad size";
+
+    // a whole flash sector: static (4 KB would overflow the core 0 stack)
+    static uint8_t buf[FLASH_SECTOR_SIZE];
+    // the vector table at the start (RP2350 image, as the bootloader checks it): initial stack in SRAM,
+    // reset handler inside the bank. A wrong file must not end up in the bank.
+    memset(buf, 0xff, sizeof(buf));
+    if (file.read(0, size < FLASH_SECTOR_SIZE ? size : FLASH_SECTOR_SIZE, (char *) buf) <= 0)
+        return "core " + ext + ".bin: read error";
+    uint32_t sp, reset;
+    memcpy(&sp, buf, 4);
+    memcpy(&reset, buf + 4, 4);
+    if (sp < 0x20000000u || sp > 0x20082000u || reset <= XIP_BASE + bank || reset >= XIP_BASE + bank + bankSize) {
+        return "core " + ext + ".bin: not a core for this device";
+    }
+
+    // the first sector (the one the bootloader validates) is erased before anything else changes and
+    // written last: an interrupted update leaves an invalid bank (the bootloader starts the UI), never
+    // a valid header on a half written core
+    const auto *flash = (const uint8_t *) (XIP_BASE + bank);
+    int written = 0;
+    bool headerErased = false;
+    for (uint32_t i = 1; i <= (size + FLASH_SECTOR_SIZE - 1) / FLASH_SECTOR_SIZE; i++) {
+        const uint32_t off = i * FLASH_SECTOR_SIZE < size ? i * FLASH_SECTOR_SIZE : 0;     // sector 0 last
+        const uint32_t n = size - off < FLASH_SECTOR_SIZE ? size - off : FLASH_SECTOR_SIZE;
+        memset(buf, 0xff, sizeof(buf));
+        if (file.read(off, n, (char *) buf) != (int32_t) n) return "core " + ext + ".bin: read error";
+        if (memcmp(buf, flash + off, FLASH_SECTOR_SIZE) != 0) {
+            if (off && !headerErased) {
+                p2d::io_flash_erase_sector(bank);
+                headerErased = true;
+            }
+            p2d::io_flash_write_sector(bank + off, buf);
+            written++;
+        }
+        onProgress((uint8_t) ((uint64_t) i * 100 / ((size + FLASH_SECTOR_SIZE - 1) / FLASH_SECTOR_SIZE)));
+    }
+    printf("Filer: arcade core %s: %i KB written (%lu KB)\r\n", corePath.c_str(), written * 4,
+           (unsigned long) (size >> 10));
+    return "";
+#endif
+}
+
 using namespace p2d;
 using namespace retropico;
 
@@ -164,6 +230,23 @@ bool Filer::onInput(const uint16_t &buttons) {
         const std::string name = m_files[m_core].name(m_file_index + m_highlight_index);
         const std::string path = Core::getRomsPath(m_core) + "/" + name;
 
+        // arcade games: their standalone core (sd:/cores/<ext>.bin) goes to the arcade bank first
+        if (m_core == Core::Type::Arcade) {
+            Ui::getInstance()->getOverlay()->getInfoBox()->show("Loading core...", 0, p_platform);
+            int lastCoreProgress = -1;
+            const std::string err = installArcadeCore(name, [this, &lastCoreProgress](const uint8_t progress) {
+                if (progress == lastCoreProgress) return;
+                lastCoreProgress = progress;
+                Ui::getInstance()->getOverlay()->getInfoBox()->show(
+                    "Loading core... " + std::to_string(progress) + "%", 0, p_platform);
+            });
+            if (!err.empty()) {
+                printf("Filer: %s\r\n", err.c_str());
+                Ui::getInstance()->getOverlay()->getInfoBox()->show(err, 3000, p_platform);
+                return true;
+            }
+        }
+
         // the same rom already in flash (relaunching a game): no copy. Big roms (CPS1 packs are up
         // to 8 MB) take long to write, and every write wears the flash.
         bool inFlash = false;
@@ -225,8 +308,8 @@ bool Filer::onInput(const uint16_t &buttons) {
                 strcpy(magic, "NGP");
             } else if (m_core == Core::Type::Lynx) {
                 strcpy(magic, "LYNX");
-            } else if (m_core == Core::Type::Cps1) {
-                strcpy(magic, "CPS1");
+            } else if (m_core == Core::Type::Arcade) {
+                strcpy(magic, "ARCADE");
             } else {
                 strcpy(magic, "SMS");
             }

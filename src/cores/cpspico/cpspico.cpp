@@ -1,6 +1,9 @@
 //
 // cpspico (Capcom CPS1 / CPS1.5) core for retropico (RP2350 and Linux only)
 //
+// A standalone arcade core: built as sd:/cores/cps.bin, written to the arcade bank by the UI when a
+// .cps game is launched.
+//
 // Games are .cps packs (external/cores/cpspico/tools/cps1pack.py: a MAME zip, gfx pre-decoded),
 // read in place from the flash file system like any other rom.
 //
@@ -252,7 +255,7 @@ static void on_audio(const int16_t *lr, int frames) {
 }
 #endif
 
-CPSPico::CPSPico(const Display::Settings &displaySettings) : Core(displaySettings, Cps1) {
+CPSPico::CPSPico(const Display::Settings &displaySettings) : Core(displaySettings, Arcade) {
     s_core = this;
     s_disp_w = displaySettings.displaySize.x;
     s_disp_h = displaySettings.displaySize.y;
@@ -331,7 +334,7 @@ static void save_nvram(const std::string &path) {
 bool CPSPico::loadRom(const Io::File &file) {
     printf("CPSPico::loadRom: %s\r\n", file.getName().c_str());
     m_romName = file.getName();
-    m_sramPath = getSavesPath(Cps1) + "/" + Utility::removeExt(Utility::baseName(m_romName)) + ".srm";
+    m_sramPath = getSavesPath(Arcade) + "/" + Utility::removeExt(Utility::baseName(m_romName)) + ".srm";
     m_savePath = Utility::replace(m_sramPath, ".srm", ".sav");
 
 #ifdef PICO_BUILD

@@ -52,8 +52,8 @@ Menu::Menu(const Utility::Vec2i &pos, const Utility::Vec2i &size) : Rectangle(po
         {"res:/romfs/pce.bmp", "PCENGINE"},
         {"res:/romfs/ngp.bmp", "NEOGEO POCKET"},
         {"res:/romfs/lynx.bmp", "ATARI LYNX"},
-#if RETROPICO_HAS_CPS1
-        {"res:/romfs/cps1.bmp", "CPS1"},
+#if RETROPICO_HAS_ARCADE
+        {"res:/romfs/arcade.bmp", "ARCADE"},
 #endif
     };
     const int count = sizeof(s_lines) / sizeof(s_lines[0]);
@@ -121,15 +121,15 @@ bool Menu::onInput(const uint16_t &buttons) {
     return Rectangle::onInput(buttons);
 }
 
-// menu lines, in order (no SNES and CPS1 lines on the RP2040)
+// menu lines, in order (no SNES and ARCADE lines on the RP2040)
 static const Core::Type s_line_cores[] = {
     Core::Nes, Core::Gb, Core::Sms, Core::Gg, Core::Genesis,
 #if RETROPICO_HAS_SNES
     Core::Snes,
 #endif
     Core::Pce, Core::Ngp, Core::Lynx,
-#if RETROPICO_HAS_CPS1
-    Core::Cps1,
+#if RETROPICO_HAS_ARCADE
+    Core::Arcade,
 #endif
 };
 

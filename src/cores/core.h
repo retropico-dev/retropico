@@ -15,10 +15,10 @@ namespace retropico {
     public:
 #if defined(PICO_RP2040) && PICO_RP2040
 #define RETROPICO_HAS_SNES 0
-#define RETROPICO_HAS_CPS1 0
+#define RETROPICO_HAS_ARCADE 0
 #else
 #define RETROPICO_HAS_SNES 1
-#define RETROPICO_HAS_CPS1 1
+#define RETROPICO_HAS_ARCADE 1
 #endif
         enum Type {
             Nes = 0,
@@ -30,7 +30,7 @@ namespace retropico {
             Pce = 6,
             Ngp = 7,
             Lynx = 8,
-            Cps1 = 9            // RP2350 / Linux only
+            Arcade = 9          // RP2350 / Linux only: standalone cores (sd:/cores/<ext>.bin)
         };
 
         explicit Core(const p2d::Display::Settings &displaySettings, const Core::Type &core);
@@ -67,8 +67,8 @@ namespace retropico {
                 return "sd:/roms/ngp";
             } else if (core == Lynx) {
                 return "sd:/roms/lynx";
-            } else if (core == Cps1) {
-                return "sd:/roms/cps1";
+            } else if (core == Arcade) {
+                return "sd:/roms/arcade";
             } else {
                 return "sd:/roms/md";
             }
@@ -91,8 +91,8 @@ namespace retropico {
                 return "sd:/saves/ngp";
             } else if (core == Lynx) {
                 return "sd:/saves/lynx";
-            } else if (core == Cps1) {
-                return "sd:/saves/cps1";
+            } else if (core == Arcade) {
+                return "sd:/saves/arcade";
             } else {
                 return "sd:/saves/md";
             }

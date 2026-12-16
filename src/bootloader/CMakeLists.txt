@@ -80,10 +80,8 @@ if (NOT PLATFORM_LINUX)
     list(APPEND RETROPICO_APPS_DEPS ${CMAKE_PROJECT_NAME}-ngp)
     list(APPEND RETROPICO_APPS_UF2 ${CMAKE_BINARY_DIR}/src/cores/lynxpico/${CMAKE_PROJECT_NAME}-lynx.uf2)
     list(APPEND RETROPICO_APPS_DEPS ${CMAKE_PROJECT_NAME}-lynx)
-    if (RETROPICO_CPS1)
-        list(APPEND RETROPICO_APPS_UF2 ${CMAKE_BINARY_DIR}/src/cores/cpspico/${CMAKE_PROJECT_NAME}-cps1.uf2)
-        list(APPEND RETROPICO_APPS_DEPS ${CMAKE_PROJECT_NAME}-cps1)
-    endif ()
+    # the arcade cores (cps1, toki) are not in retropico.uf2: they are copied to sd:/cores and
+    # written to the arcade bank by the UI when a game needs them
 
     find_package(Python3 REQUIRED COMPONENTS Interpreter)
     add_custom_command(OUTPUT ${COMPLETE_UF2}

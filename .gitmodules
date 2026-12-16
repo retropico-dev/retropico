@@ -34,3 +34,6 @@
 [submodule "external/cores/cpspico"]
 	path = external/cores/cpspico
 	url = https://github.com/retropico-dev/retropico-cps1.git
+[submodule "external/cores/tokipico"]
+	path = external/cores/tokipico
+	url = https://github.com/retropico-dev/retropico-toki.git

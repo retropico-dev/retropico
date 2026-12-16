@@ -35,7 +35,8 @@ Each system is its own emulator, written for the RP2040 / RP2350 and kept in its
 | Neo Geo Pocket / Color | [ngppico](https://github.com/retropico-dev/retropico-ngp) | ✓ | ✓ | needs the BIOS |
 | Atari Lynx | [lynxpico](https://github.com/retropico-dev/retropico-lynx) | ✓ | ✓ | needs the boot ROM |
 | Super Nintendo | [snespico](https://github.com/retropico-dev/retropico-snes) | | ✓ | Super FX, DSP-1, S-RTC, ... |
-| Capcom CPS1 / CPS1.5 | [cpspico](https://github.com/retropico-dev/retropico-cps1) | | ✓ | `.cps` packs, see below |
+| Arcade: Capcom CPS1 / CPS1.5 | [cpspico](https://github.com/retropico-dev/retropico-cps1) | | ✓ | standalone core, `.cps` packs, see [Arcade](#arcade) |
+| Arcade: Toki (TAD 1989) | [tokipico](https://github.com/retropico-dev/retropico-toki) | | ✓ | standalone core, `.tok` pack, see [Arcade](#arcade) |
 
 Each core's README lists what is emulated, the supported mappers / chips and the expected speed.
 
@@ -61,6 +62,15 @@ Keeping the rom in flash means games up to several MB run on a chip with 264 KB 
 The bootloader can also install a new firmware image written by the running application
 (pico-flashloader's update protocol).
 
+**Arcade cores are standalone:** they are not in `retropico.uf2` but on the SD card
+(`sd:/cores/<ext>.bin`). They share one flash bank, the *arcade bank*. When an arcade game is launched,
+the UI writes the core matching the game's extension into that bank, then copies the game and reboots
+as usual (config `"ARCADE"`). It only rewrites the sectors that differ, so launching another game of
+the same core writes nothing. The bank's first sector (the one the bootloader checks) is erased first
+and written last, so an interrupted update leaves an invalid bank, and the UI starts instead. A new
+arcade core needs no change to retropico: build it for the arcade bank and name it after its game
+files' extension.
+
 ## Flash layout
 
 16 MB of flash is required. The banks come from [`src/bootloader/memmap_defines.ld`](src/bootloader/memmap_defines.ld)
@@ -80,7 +90,7 @@ to link. The FatFs offset is passed to libpico2d (`PICO2D_FLASH_OFFSET_FATFS`) b
 | `0x1b8000` | 256 KB | PC Engine core | `0x448000` |
 | `0x1f8000` | 256 KB | Neo Geo Pocket core | `0x4c8000` |
 | `0x238000` | 192 KB | Lynx core | `0x548000` |
-| `0x268000` | 384 KB | CPS1 core (RP2350 only) | `0x5a8000` |
+| `0x268000` | 384 KB | arcade bank: the standalone core of the current arcade game (RP2350 only) | `0x5a8000` |
 | `0x2c8000` | 28 KB | free | `0x668000` |
 | `0x2cf000` | 4 KB | config sector (system to boot) | `0x67f000` |
 | `0x2d0000` | 13.2 MB | FatFs `flash:` (the current rom in `flash:/rom/`, `flash:/config.bin`) | `0x680000` (9.5 MB) |
@@ -95,17 +105,28 @@ the bootloader's `get_core_offset()` and in the UI.
 FAT32 card:
 
 ```
-roms/nes  roms/gb  roms/sms  roms/gg  roms/md  roms/snes  roms/pce  roms/ngp  roms/lynx  roms/cps1
-saves/<system>      sram and save states, written by the cores
+roms/nes  roms/gb  roms/sms  roms/gg  roms/md  roms/snes  roms/pce  roms/ngp  roms/lynx  roms/arcade
+saves/<system>      sram and save states, written by the cores (saves/arcade for the arcade games)
+cores/cps.bin       arcade cores (RP2350): <build>/sdcard/cores/*.bin, picked by the game's extension
+cores/tok.bin
 bios/ngp.bin        Neo Geo Pocket Color BIOS
 bios/lynxboot.img   Lynx boot ROM (512 bytes)
 ```
 
-CPS1 games are `.cps` packs, made on a PC from MAME zips with cpspico's
-[`tools/cps1pack.py`](https://github.com/retropico-dev/retropico-cps1/blob/main/tools/cps1pack.py)
-(`cps1pack.py ffight.zip -o ffight.cps`; QSound games also need `qsound.zip`). A pack takes 2–8 MB of
-the `flash:` space; the first launch copies it there, which takes a while for the big ones.
-In game: A = button 1, B = button 2, SELECT = coin, START = start.
+### Arcade
+
+Arcade games go in `roms/arcade`. Each one needs its core in `cores/`, named after the game file's
+extension. The build writes the cores to `<build>/sdcard/cores/`: copy that folder to the card. A
+missing or wrong core is reported by the UI, and nothing is written to the flash.
+
+| Games | Core | Pack |
+|---|---|---|
+| Capcom CPS1 / CPS1.5 | `cores/cps.bin` | `.cps`, made on a PC from MAME zips with cpspico's [`tools/cps1pack.py`](https://github.com/retropico-dev/retropico-cps1/blob/main/tools/cps1pack.py) (`cps1pack.py ffight.zip -o ffight.cps`; QSound games also need `qsound.zip`) |
+| Toki | `cores/tok.bin` | `.tok`, from MAME's `toki.zip` with tokipico's [`tools/tokipack.py`](https://github.com/retropico-dev/retropico-toki/blob/main/tools/tokipack.py) (`tokipack.py toki.zip -o toki.tok`) |
+
+A pack takes 2–8 MB of the `flash:` space; the first launch copies it there, which takes a while for the
+big ones. In game: A = button 1, B = button 2, SELECT = coin, START = start. Toki shows its DIP
+switch screen at power-on: press START.
 
 ## Controls
 
@@ -129,9 +150,10 @@ cmake -S . -B build -DPICO_USE_BOOTLOADER=ON -DCMAKE_BUILD_TYPE=Release
 cmake --build build -j
 ```
 
-`build/retropico.uf2` contains the bootloader, the UI and every core at their offsets (merged by
-`src/bootloader/uf2tool.py`): copy it to the board in BOOTSEL mode. For an RP2350, set
-`-DPICO_BOARD=<your 16 MB RP2350 board>` (the RP2350 [pinout](#pinout) is then used).
+`build/retropico.uf2` contains the bootloader, the UI and every core but the arcade ones at their
+offsets (merged by `src/bootloader/uf2tool.py`): copy it to the board in BOOTSEL mode. For an RP2350,
+set `-DPICO_BOARD=<your 16 MB RP2350 board>` (the RP2350 [pinout](#pinout) is then used); the arcade
+cores are then built too, in `build/sdcard/cores/` (see [Arcade](#arcade)).
 
 | Option | Default | |
 |---|---|---|

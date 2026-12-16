@@ -17,6 +17,6 @@ __SNES_START = __MD_START + 1024k;                   # 1024k for md
 __PCE_START = __SNES_START + 1024k;                  # 1024k for snes
 __NGP_START = __PCE_START + 512k;                   # 512k for pce
 __LYNX_START = __NGP_START + 512k;                  # 512k for ngp
-__CPS1_START = __LYNX_START + 384k;                 # 384k for lynx
-__FLASHLOADER_END = __CPS1_START + 768k;            # 768k for cps1 (RP2350 only)
+__ARCADE_START = __LYNX_START + 384k;                 # 384k for lynx
+__FLASHLOADER_END = __ARCADE_START + 768k;            # 768k for the arcade bank (RP2350 only)
 # ends at 6560k (0x668000); config sector 0x67f000, "flash:" from 0x680000 (6.5 MB, 9.5 MB of 16)
