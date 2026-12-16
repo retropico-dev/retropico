@@ -1,12 +1,6 @@
-[submodule "external/cores/SameBoy"]
-	path = external/cores/SameBoy
-	url = https://github.com/Cpasjuste/SameBoy.git
-[submodule "external/cores/Gearsystem"]
-	path = external/cores/Gearsystem
-	url = https://github.com/drhelius/Gearsystem
 [submodule "external/misc/libpico2d"]
 	path = external/misc/libpico2d
-	url = git@github.com:retropico-dev/libpico2d.git
+	url = https://github.com/retropico-dev/libpico2d.git
 [submodule "external/cores/mdpico"]
 	path = external/cores/mdpico
 	url = https://github.com/retropico-dev/retropico-md.git

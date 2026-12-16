@@ -10,6 +10,8 @@
 
 #include "platform.h"
 #include "snespico.h"
+#include "retropico_osd.h"
+#include "retropico_save.h"
 
 extern "C" {
 #include "snes.h"
@@ -30,6 +32,7 @@ using namespace p2d;
 #define SNES_AUDIO_MAX_FRAMES 1024  // per emulated frame (~534)
 
 static SNESPico *s_core;
+static SaveWatch s_save_watch;
 static int s_disp_w, s_disp_h, s_line_w, s_crop;
 
 static int16_t s_audio[SNES_AUDIO_MAX_FRAMES * 2];
@@ -66,6 +69,7 @@ static void in_ram(on_line)(int y, const uint16_t *px) {
     const auto *src = reinterpret_cast<const uint32_t *>(px + s_crop);
     auto *d = reinterpret_cast<uint32_t *>(dst);
     for (int i = 0; i < s_line_w / 2; i++) d[i] = src[i];
+    Osd::line(dst, y, s_line_w);
     display->put(dst, (uint32_t) s_line_w);
 }
 
@@ -193,9 +197,7 @@ static void load_sram(const std::string &path) {
 
 static void save_sram(const std::string &path) {
     if (!sn.sram_size) return;
-    const Io::File file(path, Io::File::OpenMode::Write);
-    if (!file.isOpen() ||
-        file.write(0, sn.sram_size, reinterpret_cast<const char *>(sn.sram)) != (int32_t) sn.sram_size) {
+    if (!writeSaveFile(path, sn.sram, sn.sram_size)) {
         printf("SNESPico: could not save sram to %s\r\n", path.c_str());
         return;
     }
@@ -230,7 +232,8 @@ bool SNESPico::loadRom(const Io::File &file) {
     // battery saves, then resume where the game was left (both saved by close(); the state holds
     // the SRAM too, so they agree)
     load_sram(m_sramPath);
-    load_state(m_savePath);
+    if (resumeState()) load_state(m_savePath);
+    s_save_watch.sync(sn.sram, sn.sram_size);
 
     getDisplay()->clear();
 #ifdef PICO_BUILD
@@ -298,6 +301,9 @@ bool in_ram(SNESPico::loop)() {
 #endif
 
     // paces the emulation on the audio output (blocks while the output buffers are full)
+    // battery save: written a few seconds after the game changed it (not only when quitting)
+    if (s_save_watch.poll(sn.sram, sn.sram_size)) save_sram(m_sramPath);
+
     if (s_audio_frames) getAudio()->play(s_audio, s_audio_frames);
 
     return true;

@@ -19,6 +19,8 @@
 
 #include "platform.h"
 #include "cpspico.h"
+#include "retropico_osd.h"
+#include "retropico_save.h"
 
 extern "C" {
 #include "cps1.h"
@@ -37,6 +39,7 @@ using namespace p2d;
 #define CPS_AUDIO_MAX_FRAMES 2048       // per emulated frame (~537)
 
 static CPSPico *s_core;
+static SaveWatch s_save_watch;
 static int s_disp_w, s_disp_h, s_out_w, s_out_h;
 
 #ifndef PICO_BUILD
@@ -201,6 +204,7 @@ static void in_ram(core1_main)() {
         s_ring_tail++;
         s_lines_done++;
         __sev();
+        Osd::line(d, y, s_out_w);
         display->put(d, (uint32_t) s_out_w);
     }
     s_core->getDisplay()->flush();
@@ -323,8 +327,7 @@ static void save_nvram(const std::string &path) {
     uint32_t size = 0;
     const uint8_t *nv = cps_nvram(&size);
     if (!nv || !size) return;
-    const Io::File file(path, Io::File::OpenMode::Write);
-    if (!file.isOpen() || file.write(0, size, reinterpret_cast<const char *>(nv)) != (int32_t) size) {
+    if (!writeSaveFile(path, nv, size)) {
         printf("CPSPico: could not save nvram to %s\r\n", path.c_str());
         return;
     }
@@ -355,7 +358,12 @@ bool CPSPico::loadRom(const Io::File &file) {
            (cps_header()->flags & CPS_F_QSOUND) ? " (QSound)" : "", (unsigned long) (file.getLength() >> 10));
     // EEPROM, then resume where the game was left (both saved by close())
     load_nvram(m_sramPath);
-    load_state(m_savePath);
+    if (resumeState()) load_state(m_savePath);
+    {
+        uint32_t size = 0;
+        const uint8_t *nv = cps_nvram(&size);
+        s_save_watch.sync(nv, size);
+    }
 
     getDisplay()->clear();
 #ifdef PICO_BUILD
@@ -415,6 +423,13 @@ bool in_ram(CPSPico::loop)() {
     cps_run_frame(1, on_line);
     if (getOverlay()->isVisible()) getOverlay()->onDraw({});
     getDisplay()->flip();
+    // EEPROM / NVRAM: written a few seconds after the game changed it (not only when quitting)
+    {
+        uint32_t size = 0;
+        const uint8_t *nv = cps_nvram(&size);
+        if (s_save_watch.poll(nv, size)) save_nvram(m_sramPath);
+    }
+
     if (s_audio_frames) getAudio()->play(s_audio, s_audio_frames);
 #endif
 

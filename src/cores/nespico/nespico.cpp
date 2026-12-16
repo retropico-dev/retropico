@@ -9,6 +9,9 @@
 
 #include "platform.h"
 #include "nespico.h"
+#include "retropico_osd.h"
+#include "retropico_save.h"
+#include "retropico_region.h"
 
 extern "C" {
 #include "nes.h"
@@ -26,6 +29,7 @@ using namespace p2d;
 #define NES_AUDIO_MAX_FRAMES 1024  // per emulated frame (~534, ~640 for PAL)
 
 static NESPico *s_core;
+static SaveWatch s_save_watch;
 static int s_disp_w, s_disp_h, s_line_w, s_crop;
 
 static int16_t s_audio[NES_AUDIO_MAX_FRAMES * 2];
@@ -85,6 +89,7 @@ static void in_ram(core1_main)() {
         __dmb();
         s_tail = s_tail + 1;
         __sev();
+        Osd::line(dst, y, s_line_w);
         display->put(dst, (uint32_t) s_line_w);
     }
     display->flush();
@@ -187,9 +192,7 @@ static void load_sram(const std::string &path) {
 
 static void save_sram(const std::string &path) {
     if (!nes.battery) return;
-    const Io::File file(path, Io::File::OpenMode::Write);
-    if (!file.isOpen() ||
-        file.write(0, nes.sram_size, reinterpret_cast<const char *>(nes.sram)) != (int32_t) nes.sram_size) {
+    if (!writeSaveFile(path, nes.sram, nes.sram_size)) {
         printf("NESPico: could not save sram to %s\r\n", path.c_str());
         return;
     }
@@ -206,7 +209,7 @@ bool NESPico::loadRom(const Io::File &file) {
     nes_audio_out = on_audio;
     nes_audio_rate = NES_AUDIO_RATE;
     // PAL hint from the file name (iNES 1 headers rarely say)
-    nes.pal = m_romName.find("(E)") != std::string::npos || m_romName.find("(Europe)") != std::string::npos;
+    nes.pal = isPalName(m_romName);
     const auto rom = reinterpret_cast<const uint8_t *>(file.getPtr());
     const int r = rom ? nes_load(rom, file.getLength()) : -1;
     if (r == -1) {
@@ -217,7 +220,8 @@ bool NESPico::loadRom(const Io::File &file) {
            nes.battery, nes.pal ? "PAL" : "NTSC");
     // battery saves, then resume where the game was left (both saved by close())
     load_sram(m_sramPath);
-    load_state(m_savePath);
+    if (resumeState()) load_state(m_savePath);
+    s_save_watch.sync(nes.battery ? nes.sram : nullptr, nes.sram_size);
 
     getDisplay()->clear();
 #ifdef PICO_BUILD
@@ -276,6 +280,9 @@ bool in_ram(NESPico::loop)() {
 #endif
 
     // paces the emulation on the audio output (blocks while the output buffers are full)
+    // battery save: written a few seconds after the game changed it (not only when quitting)
+    if (s_save_watch.poll(nes.battery ? nes.sram : nullptr, nes.sram_size)) save_sram(m_sramPath);
+
     if (s_audio_frames) getAudio()->play(s_audio, s_audio_frames);
 
     return true;

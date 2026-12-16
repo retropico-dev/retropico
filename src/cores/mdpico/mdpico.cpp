@@ -9,6 +9,8 @@
 
 #include "platform.h"
 #include "mdpico.h"
+#include "retropico_osd.h"
+#include "retropico_save.h"
 
 extern "C" {
 #include "md.h"
@@ -26,6 +28,7 @@ using namespace p2d;
 #define MD_AUDIO_MAX_FRAMES 1024    // per emulated frame (~800 at 48 kHz)
 
 static MDPico *s_core;
+static SaveWatch s_save_watch;
 static int s_disp_w, s_disp_h;
 
 // audio: the core produces a few samples per line, played once per frame
@@ -163,6 +166,7 @@ static void in_ram(core1_main)() {
         vdp_render_state(st, dst);
         __dmb();
         s_q_read = s_q_read + 1;
+        Osd::line(dst + crop, st->line, w);
         display->put(dst + crop, w);    // DMA; waits for the previous line
 #if SND_SHARED
         snd_service();                  // one sound line while this one is on the wire
@@ -290,9 +294,7 @@ static void load_sram(const std::string &path) {
 
 static void save_sram(const std::string &path) {
     if (!md_cart.sram || !md_cart.sram_dirty) return;
-    const Io::File file(path, Io::File::OpenMode::Write);
-    if (!file.isOpen() ||
-        file.write(0, md_cart.sram_size, reinterpret_cast<const char *>(md_cart.sram)) != (int32_t) md_cart.sram_size) {
+    if (!writeSaveFile(path, md_cart.sram, md_cart.sram_size)) {
         printf("MDPico: could not save sram to %s\r\n", path.c_str());
         return;
     }
@@ -315,7 +317,8 @@ bool MDPico::loadRom(const Io::File &file) {
     // battery saves, then resume where the game was left (both saved by close(); the state
     // holds the SRAM too, so they agree)
     load_sram(m_sramPath);
-    load_state(m_savePath);
+    if (resumeState()) load_state(m_savePath);
+    s_save_watch.sync(md_cart.sram, md_cart.sram ? md_cart.sram_size : 0);
 
     getDisplay()->clear();
 #ifdef PICO_BUILD
@@ -379,6 +382,9 @@ bool in_ram(MDPico::loop)() {
 #endif
 
     // paces the emulation on the audio output (blocks while the output buffers are full)
+    // battery save: written a few seconds after the game changed it (not only when quitting)
+    if (s_save_watch.poll(md_cart.sram, md_cart.sram ? md_cart.sram_size : 0)) save_sram(m_sramPath);
+
     if (s_audio_frames) getAudio()->play(s_audio, s_audio_frames);
 
     return true;

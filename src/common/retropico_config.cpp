@@ -23,6 +23,7 @@ Config::Config() {
                 if (data.brightness <= 100) m_data.brightness = data.brightness;
                 m_data.filer_current_core = data.filer_current_core;   // checked by the ui (menu)
                 m_data.filer_current_core_index = data.filer_current_core_index;
+                m_data.new_game = data.new_game == 1;
                 m_saved = m_data;
             } else {
                 printf("Config::Config: short or unreadable config file, using defaults\r\n");
@@ -43,6 +44,7 @@ bool Config::save() {
     if (m_saved.volume == m_data.volume && m_saved.brightness == m_data.brightness
         && m_saved.filer_current_core == m_data.filer_current_core
         && m_saved.filer_current_core_index == m_data.filer_current_core_index
+        && m_saved.new_game == m_data.new_game
         && Io::fileExists(RETROPICO_CFG_PATH)) {
         return true;
     }

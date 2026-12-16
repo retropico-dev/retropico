@@ -53,8 +53,17 @@ linked at its own flash offset. Only one of them runs at a time; switching is a 
    file system (`flash:/rom/`, as one contiguous file), writes the system name in the config sector
    and reboots.
 3. **Core:** the system firmware maps the rom straight from flash (XIP, no copy in RAM: RAM is kept for
-   the emulator), loads its sram / save states from the SD card and runs the game.
-   **START + SELECT** writes the saves and reboots into the UI.
+   the emulator), loads its battery save and its save state from the SD card, and resumes the game where
+   it was left. **START + SELECT** writes the save state and reboots into the UI.
+
+**Saves** (`sd:/saves/<system>/`): the battery save (`.srm`, the game's own save) and a save state of the
+last session (`.sav`). The battery save is also written while playing, a few seconds after the game saved,
+so switching the console off without quitting keeps it; the save state is written when quitting. A
+"new game" (START in the UI) skips the save state once.
+
+**PAL / NTSC:** Mega Drive and Super Nintendo games say it in their header; NES and Master System games go
+by their file name (No-Intro / GoodTools region tags: `(Europe)`, `(France)`, `(Europe, Australia)`,
+`(E)`, ... run at 50 Hz; `(USA, Europe)`, `(World)` at 60 Hz).
 
 Keeping the rom in flash means games up to several MB run on a chip with 264 KB (RP2040) or 520 KB
 (RP2350) of RAM.
@@ -132,9 +141,13 @@ switch screen at power-on: press START.
 
 | Buttons | Action |
 |---|---|
-| D-pad, A, B, SELECT, START | the console's pad (each core maps them to its system) |
-| START + SELECT | save and quit to the UI |
-| VOL+ / VOL- | volume |
+| **UI:** D-pad | browse (LEFT / RIGHT: a page) |
+| **UI:** A | play the game, resuming the last session |
+| **UI:** START | new game: play it without resuming the last session |
+| **UI:** SELECT | systems menu |
+| **In game:** D-pad, A, B, SELECT, START | the console's pad (each core maps them to its system) |
+| **In game:** START + SELECT | save and quit to the UI |
+| VOL+ / VOL- | volume (a bar shows it at the top of the game picture) |
 | UP held at power-on | start the UI whatever the config sector says |
 | DOWN held at power-on | reboot into USB BOOTSEL mode (to flash a new `retropico.uf2`) |
 
@@ -175,7 +188,10 @@ cmake --build build-linux -j
 ```
 
 It builds the UI and the cores as Linux programs. The flash file system is the image `flash.raw` and
-the SD card the image `sd.img` (FAT, created in the working directory if missing).
+the SD card the image `sd.img` (FAT, created in the working directory if missing). Pick a game in
+`retropico-ui`, then run the system's program (`retropico-md`, ...) from the same directory: it plays the
+game the UI copied to `flash.raw`. Keys: arrows, keypad `1` / `2` (A / B), keypad `4` / `5` (START /
+SELECT), keypad `+` / `-` (volume).
 
 I use [JetBrains CLion](https://www.jetbrains.com/clion/) IDE for all my open sources projects, thanks for the support !
 

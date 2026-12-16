@@ -22,9 +22,6 @@
 #elif MB_GBPICO
 #include "gbpico.h"
 #define MBCore GBPico
-#elif MB_SAMEBOY
-#include "sameboy.h"
-#define MBCore SameBoy
 #elif MB_SMSPICO
 #include "smspico.h"
 #define MBCore SMSPico

@@ -15,6 +15,7 @@
 
 #include "platform.h"
 #include "tokipico.h"
+#include "retropico_osd.h"
 
 extern "C" {
 #include "toki.h"
@@ -78,6 +79,7 @@ static void in_ram(core1_main)() {
         s_ring_tail++;
         s_lines_done++;
         __sev();
+        Osd::line(d + s_crop, y, s_out_w);
         display->put(d + s_crop, (uint32_t) s_out_w);
     }
     s_core->getDisplay()->flush();
@@ -191,7 +193,7 @@ bool TOKIPico::loadRom(const Io::File &file) {
     toki_reset();
     printf("TOKIPico: %s '%s', %lu KB\r\n", toki_header()->name, toki_header()->title,
            (unsigned long) (file.getLength() >> 10));
-    load_state(m_savePath);     // resume where the game was left (saved by close())
+    if (resumeState()) load_state(m_savePath);     // resume where the game was left (saved by close())
 
     getDisplay()->clear();
 #ifdef PICO_BUILD

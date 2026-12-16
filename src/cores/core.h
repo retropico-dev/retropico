@@ -50,6 +50,9 @@ namespace retropico {
 
         virtual Overlay *getOverlay() { return p_overlay; }
 
+        // false for a "new game" launch (START in the ui): don't load the saved state
+        [[nodiscard]] bool resumeState() const { return m_resume; }
+
         static std::string getRomsPath(int core) {
             if (core == Nes) {
                 return "sd:/roms/nes";
@@ -104,6 +107,7 @@ namespace retropico {
         std::string m_romName;
         std::string m_sramPath;
         std::string m_savePath;
+        bool m_resume = true;
     };
 }
 

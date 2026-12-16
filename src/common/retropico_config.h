@@ -33,11 +33,17 @@ namespace retropico {
 
         void setFilerCurrentCoreIndex(uint16_t index) { m_data.filer_current_core_index = index; }
 
+        // launch a new game: the core does not resume the saved state (set by the ui, cleared by the core)
+        bool getNewGame() { return m_data.new_game != 0; }
+
+        void setNewGame(bool newGame) { m_data.new_game = newGame ? 1 : 0; }
+
     private:
         struct Data {
             uint8_t volume = 50;
             uint8_t brightness = 100;
             uint8_t filer_current_core = 0;
+            uint8_t new_game = 0;       // was padding (always 0): the file size is unchanged
             uint16_t filer_current_core_index = 0;
         };
 

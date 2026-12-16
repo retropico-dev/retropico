@@ -4,6 +4,7 @@
 
 #include "retropico_overlay.h"
 #include "retropico_colors.h"
+#include "retropico_osd.h"
 
 using namespace p2d;
 using namespace retropico;
@@ -72,6 +73,15 @@ void Overlay::onUpdate(Time delta) {
 
     if (p_volume_widget->isVisible() && m_visibility_clock.getElapsedTime().asMilliseconds() > 2000) {
         p_volume_widget->setVisibility(Visibility::Hidden);
+    }
+
+    // in game, the direct draw cores draw the volume bar into their lines (the widgets are not drawn)
+    if (p_volume_widget->isVisible()) {
+        const auto audio = p_platform->getAudio();
+        const int max = audio->getVolumeMax() ? audio->getVolumeMax() : 100;
+        Osd::showVolume(static_cast<uint8_t>(audio->getVolume() * 100 / max));    // full bar: the maximum
+    } else {
+        Osd::hide();
     }
 
     Widget::onUpdate(delta);

@@ -116,20 +116,8 @@ Filer::Filer(const Utility::Vec2i &pos, const Utility::Vec2i &size) : Widget(pos
 void Filer::load() {
     // load roms lists from sdcard
     for (int i = 0; i < ROMS_FOLDER_COUNT; i++) {
-        // TODO: filtering
-#ifdef LINUX
-        // test list, deliberately unsorted (the real list comes from the sd card, in directory order)
-        m_files[i].clear();
-        for (const char *name: {"Super Game Test 11111111", "super game test 2", "Super Game Test 3",
-                                "Super Game Test 10", "Super Game Test 5", "Super Game Test 6",
-                                "Super Game Test 7", "Super Game Test 8", "Super Game Test 9",
-                                "Super Game Test 4", "Super Game Test 11", "Super Game Test 12"}) {
-            m_files[i].add(name);
-        }
-        m_files[i].sort();
-#else
+        // the sd card (Linux: the image sd.img)
         m_files[i].load(Core::getRomsPath(i));
-#endif
         printf("Filer::load: loaded %lu roms from %s\r\n", (unsigned long) m_files[i].size(), Core::getRomsPath(i).c_str());
     }
 
@@ -169,65 +157,24 @@ static bool isSameFile(const std::string &sdPath, const std::string &flashPath) 
 bool Filer::onInput(const uint16_t &buttons) {
     if (!isVisible() || Ui::getInstance()->getMenu()->isVisible()) return false;
 
-    if (buttons & Input::Button::UP) {
-        int index = m_file_index + m_highlight_index;
-        int middle = m_max_lines / 2;
-        if (m_highlight_index <= middle && index - middle > 0) {
-            m_file_index--;
-        } else {
-            m_highlight_index--;
-        }
-        if (m_highlight_index < 0) {
-            m_highlight_index =
-                    m_files[m_core].size() < m_max_lines ? m_files[m_core].size() - 1 : m_max_lines - 1;
-            m_file_index = m_files[m_core].size() - 1 - m_highlight_index;
+    // moves: setSelection() keeps the selection in the middle of the screen, clamped to the list
+    const int count = static_cast<int>(m_files[m_core].size());
+    const int index = m_file_index + m_highlight_index;
+    if (buttons & (Input::Button::UP | Input::Button::DOWN | Input::Button::LEFT | Input::Button::RIGHT)) {
+        if (count > 0) {
+            if (buttons & Input::Button::UP) setSelection(index > 0 ? index - 1 : count - 1);     // wraps
+            else if (buttons & Input::Button::DOWN) setSelection(index < count - 1 ? index + 1 : 0);
+            else if (buttons & Input::Button::LEFT) setSelection(index - m_max_lines);
+            else setSelection(index + m_max_lines);
         }
         refresh();
         return true;
     }
 
-    if (buttons & Input::Button::DOWN) {
-        int index = m_file_index + m_highlight_index;
-        int middle = m_max_lines / 2;
-        if (m_highlight_index >= middle && index + middle < m_files[m_core].size()) {
-            m_file_index++;
-        } else {
-            m_highlight_index++;
-        }
-        if (m_highlight_index >= m_max_lines || m_file_index + m_highlight_index >= m_files[m_core].size()) {
-            m_file_index = 0;
-            m_highlight_index = 0;
-        }
-        refresh();
-        return true;
-    }
-
-    if (buttons & Input::Button::LEFT) {
-        int index = m_file_index + m_highlight_index - m_max_lines;
-        if (index < 0) index = 0;
-        setSelection(index);
-        refresh();
-        return true;
-    }
-
-    if (buttons & Input::Button::RIGHT) {
-        int index = m_file_index + m_highlight_index + m_max_lines;
-        if (index > m_files[m_core].size() - 1) index = m_files[m_core].size() - 1;
-        setSelection(index);
-        refresh();
-        return true;
-    }
-
-    if (buttons & Input::Button::B1 && m_files[m_core].size() > m_file_index + m_highlight_index) {
-        /*
-        const auto debugList = Io::getList("flash:/");
-        printf("DEBUG: flash files:\r\n");
-        for (auto &f: debugList) {
-            printf("\tflash:/%s\r\n", f.name.c_str());
-        }
-        */
-
-        const std::string name = m_files[m_core].name(m_file_index + m_highlight_index);
+    // A: play (resume the saved state), START: new game (the saved state is not resumed)
+    if (buttons & (Input::Button::B1 | Input::Button::START) && index < count) {
+        const bool newGame = !(buttons & Input::Button::B1);
+        const std::string name = m_files[m_core].name(index);
         const std::string path = Core::getRomsPath(m_core) + "/" + name;
 
         // arcade games: their standalone core (sd:/cores/<ext>.bin) goes to the arcade bank first
@@ -263,14 +210,15 @@ bool Filer::onInput(const uint16_t &buttons) {
         // copy new rom
         if (inFlash) printf("Filer: %s is already in flash\r\n", path.c_str());
         else printf("Filer: copying %s to flash:/rom/%s\r\n", path.c_str(), name.c_str());
-        Ui::getInstance()->getOverlay()->getInfoBox()->show("Loading...", 0, p_platform);
+        const std::string loading = newGame ? "New game... " : "Loading... ";
+        Ui::getInstance()->getOverlay()->getInfoBox()->show(loading, 0, p_platform);
         // redraw on every percent change: the percentage moves by 4 KB / rom size per step, so
         // "every 5%" skipped most updates for many rom sizes (e.g. 7, 14, 21, 28, 35...)
         int lastProgress = -1;
-        const auto onProgress = [this, &lastProgress](const uint8_t progress) {
+        const auto onProgress = [this, &lastProgress, &loading](const uint8_t progress) {
             if (progress == lastProgress) return;
             lastProgress = progress;
-            const std::string msg = "Loading... " + std::to_string(progress) + "%";
+            const std::string msg = loading + std::to_string(progress) + "%";
             Ui::getInstance()->getOverlay()->getInfoBox()->show(msg, 0, p_platform);
         };
         auto success = inFlash || Io::copy(path, "flash:/rom/" + name, onProgress);
@@ -288,6 +236,7 @@ bool Filer::onInput(const uint16_t &buttons) {
         if (success) {
             printf("Filer: copy done... writing config to flash...\r\n");
             // write config
+            Ui::getInstance()->getConfig()->setNewGame(newGame);
             Ui::getInstance()->getConfig()->save();
 
             // write bootloader "config"
@@ -321,6 +270,7 @@ bool Filer::onInput(const uint16_t &buttons) {
         }
 
         printf("Filer: failed to load rom (%s)\r\n", path.c_str());
+        Ui::getInstance()->getOverlay()->getInfoBox()->show("Loading failed: check the sd card", 2500, p_platform);
         Ui::getInstance()->getOverlay()->getInfoBox()->hide();
     }
 

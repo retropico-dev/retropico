@@ -9,6 +9,7 @@
 
 #include "platform.h"
 #include "lynxpico.h"
+#include "retropico_osd.h"
 
 extern "C" {
 #include "lynx.h"
@@ -93,6 +94,7 @@ static void in_ram(core1_main)() {
         __dmb();
         s_tail = s_tail + 1;
         __sev();
+        Osd::line(dst, y, OUT_W);
         display->put(dst, OUT_W);
         if (!(y & 1)) display->put(dst, OUT_W);
     }
@@ -218,7 +220,7 @@ bool LynxPico::loadRom(const Io::File &file) {
     }
     printf("LynxPico: '%s', %lu KB\r\n", lynx.title, (unsigned long) (size >> 10));
     // resume where the game was left (saved by close())
-    load_state(m_savePath);
+    if (resumeState()) load_state(m_savePath);
 
     getDisplay()->clear();
 #ifdef PICO_BUILD

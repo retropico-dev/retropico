@@ -9,6 +9,9 @@
 
 #include "platform.h"
 #include "smspico.h"
+#include "retropico_osd.h"
+#include "retropico_save.h"
+#include "retropico_region.h"
 
 extern "C" {
 #include "sms.h"
@@ -28,6 +31,7 @@ using namespace p2d;
 #define GG_OUT_H (GG_H * 3 / 2)
 
 static SMSPico *s_core;
+static SaveWatch s_save_watch;
 static int s_disp_w, s_disp_h;
 
 // picture placement for the current frame: output width, height, source x offset
@@ -104,6 +108,7 @@ static void in_ram(core1_main)() {
         __dmb();
         s_tail = s_tail + 1;
         __sev();
+        Osd::line(dst, y, w);
         display->put(dst, w);
         if (sms.gg && !(y & 1)) display->put(dst, w);
     }
@@ -216,9 +221,7 @@ static void load_sram(const std::string &path) {
 
 static void save_sram(const std::string &path) {
     if (!sms.sram_used) return;     // the game never enabled its cartridge RAM
-    const Io::File file(path, Io::File::OpenMode::Write);
-    if (!file.isOpen() ||
-        file.write(0, sms.sram_size, reinterpret_cast<const char *>(sms.sram)) != (int32_t) sms.sram_size) {
+    if (!writeSaveFile(path, sms.sram, sms.sram_size)) {
         printf("SMSPico: could not save sram to %s\r\n", path.c_str());
         return;
     }
@@ -236,7 +239,7 @@ bool SMSPico::loadRom(const Io::File &file) {
     sms_audio_out = on_audio;
     sms_audio_rate = SMS_AUDIO_RATE;
     // 50 Hz Master System for European releases
-    sms_pal = m_romName.find("(Europe)") != std::string::npos || m_romName.find("(E)") != std::string::npos;
+    sms_pal = isPalName(m_romName);
     const auto rom = reinterpret_cast<const uint8_t *>(file.getPtr());
     const int r = rom ? sms_load(rom, file.getLength(), gg ? 1 : -1) : -1;
     if (r) {
@@ -247,7 +250,8 @@ bool SMSPico::loadRom(const Io::File &file) {
            sms_pal ? "PAL" : "NTSC");
     // battery saves, then resume where the game was left (both saved by close())
     load_sram(m_sramPath);
-    load_state(m_savePath);
+    if (resumeState()) load_state(m_savePath);
+    s_save_watch.sync(sms.sram, sms.sram_size);
 
     getDisplay()->clear();
 #ifdef PICO_BUILD
@@ -306,6 +310,9 @@ bool in_ram(SMSPico::loop)() {
 #endif
 
     // paces the emulation on the audio output (blocks while the output buffers are full)
+    // battery save: written a few seconds after the game changed it (not only when quitting)
+    if (s_save_watch.poll(sms.sram, sms.sram_size)) save_sram(m_sramPath);
+
     if (s_audio_frames) getAudio()->play(s_audio, s_audio_frames);
 
     return true;

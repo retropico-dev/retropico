@@ -10,6 +10,8 @@
 
 #include "platform.h"
 #include "pcepico.h"
+#include "retropico_osd.h"
+#include "retropico_save.h"
 
 extern "C" {
 #include "pce.h"
@@ -27,6 +29,7 @@ using namespace p2d;
 #define PCE_AUDIO_MAX_FRAMES 1024  // per emulated frame (~535)
 
 static PCEPico *s_core;
+static SaveWatch s_save_watch;
 static int s_disp_w, s_disp_h;
 
 static int16_t s_audio[PCE_AUDIO_MAX_FRAMES * 2];
@@ -104,6 +107,7 @@ static void in_ram(core1_main)() {
         __dmb();
         s_tail = s_tail + 1;
         __sev();
+        Osd::line(dst, y, win_w);
         display->put(dst, (uint32_t) win_w);
     }
     display->flush();
@@ -204,9 +208,7 @@ static void load_sram(const std::string &path) {
 
 static void save_sram(const std::string &path) {
     if (!pce.sram_dirty) return;    // the game never wrote to it
-    const Io::File file(path, Io::File::OpenMode::Write);
-    if (!file.isOpen() ||
-        file.write(0, pce.sram_size, reinterpret_cast<const char *>(pce.sram)) != (int32_t) pce.sram_size) {
+    if (!writeSaveFile(path, pce.sram, pce.sram_size)) {
         printf("PCEPico: could not save backup ram to %s\r\n", path.c_str());
         return;
     }
@@ -231,7 +233,8 @@ bool PCEPico::loadRom(const Io::File &file) {
     printf("PCEPico: %lu KB HuCard\r\n", (unsigned long) (pce.rom_size >> 10));
     // backup ram, then resume where the game was left (both saved by close())
     load_sram(m_sramPath);
-    load_state(m_savePath);
+    if (resumeState()) load_state(m_savePath);
+    s_save_watch.sync(pce.sram, pce.sram_size);
 
     getDisplay()->clear();
 #ifdef PICO_BUILD
@@ -290,6 +293,9 @@ bool in_ram(PCEPico::loop)() {
 #endif
 
     // paces the emulation on the audio output (blocks while the output buffers are full)
+    // battery save: written a few seconds after the game changed it (not only when quitting)
+    if (s_save_watch.poll(pce.sram, pce.sram_size)) save_sram(m_sramPath);
+
     if (s_audio_frames) getAudio()->play(s_audio, s_audio_frames);
 
     return true;

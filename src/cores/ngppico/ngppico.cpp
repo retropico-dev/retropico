@@ -9,6 +9,7 @@
 
 #include "platform.h"
 #include "ngppico.h"
+#include "retropico_osd.h"
 
 extern "C" {
 #include "ngp.h"
@@ -93,6 +94,7 @@ static void in_ram(core1_main)() {
         __dmb();
         s_tail = s_tail + 1;
         __sev();
+        Osd::line(dst, y, OUT_W);
         display->put(dst, OUT_W);
         if (!(y & 1)) display->put(dst, OUT_W);
     }
@@ -263,7 +265,7 @@ bool NGPPico::loadRom(const Io::File &file) {
     printf("NGPPico: '%s' %s, %lu KB\r\n", ngp.title, ngp.color ? "color" : "mono", (unsigned long) (size >> 10));
     // game saves, then resume where the game was left (both saved by close())
     load_sram(m_sramPath);
-    load_state(m_savePath);
+    if (resumeState()) load_state(m_savePath);
 
     getDisplay()->clear();
 #ifdef PICO_BUILD
@@ -321,6 +323,18 @@ bool in_ram(NGPPico::loop)() {
 #endif
 
     // paces the emulation on the audio output (blocks while the output buffers are full)
+    // game saves (the cartridge flash): written a few seconds after the game rewrote it, not only
+    // when quitting. Checked every two seconds; written at the second check that finds it changed.
+    static int save_frames, save_checks;
+    if (++save_frames >= 120) {
+        save_frames = 0;
+        if (!ngp.flash_dirty) save_checks = 0;
+        else if (++save_checks >= 2) {
+            save_checks = 0;
+            save_sram(m_sramPath);
+        }
+    }
+
     if (s_audio_frames) getAudio()->play(s_audio, s_audio_frames);
 
     return true;
