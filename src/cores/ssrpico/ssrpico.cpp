@@ -1,0 +1,409 @@
+//
+// ssrpico (Sunset Riders, Konami 1991) arcade core for retropico (RP2350 and Linux only)
+//
+// A standalone arcade core: built as sd:/cores/ssr.bin, written to the arcade bank by the UI when a
+// .ssr game is launched.
+//
+// Games are .ssr packs (external/cores/ssrpico/tools/ssrpack.py: MAME's ssriders.zip, gfx
+// pre-decoded), read in place from the flash file system like any other rom.
+//
+// Pico (same split as ssrpico's own front-end):
+//   core 0: 68000 + Z80 + K053260 (ssr_run_frame). Each visible line is a small snapshot of the
+//           video registers, queued for core 1; the YM2151 writes and K053260 samples of each line
+//           are queued too.
+//   core 1: synthesizes the queued sound first (it must not run dry), then renders the queued
+//           lines (288 pixels: centred on a 320 wide display, the middle 240 on a 240 wide one)
+//           and streams them to the LCD (direct draw, no frame buffer).
+//   The synthesized samples go back to core 0 through a ring, for the audio output.
+// Linux: lines are drawn inline and flipped at the end of the frame; sound is synthesized inline.
+//
+
+#include "platform.h"
+#include "ssrpico.h"
+#include "retropico_osd.h"
+#include "retropico_save.h"
+
+extern "C" {
+#include "ssr.h"
+}
+
+#ifdef PICO_BUILD
+#include "pico/multicore.h"
+#include "hardware/sync.h"
+#include "st7789.h"
+#endif
+
+using namespace retropico;
+using namespace p2d;
+
+#define SSR_AUDIO_RATE 32000
+#define SSR_AUDIO_MAX_FRAMES 2048       // per emulated frame (~537)
+
+static SSRPico *s_core;
+static SaveWatch s_save_watch;
+static int s_disp_w, s_disp_h, s_out_w, s_crop;
+
+#ifndef PICO_BUILD
+static int16_t s_audio[SSR_AUDIO_MAX_FRAMES * 2];
+static int s_audio_frames;
+#endif
+
+#ifdef PICO_BUILD
+// ---- video: line snapshots (core 0 -> core 1) ----
+#define RING 32
+static ssr_line_t s_ring[RING];
+static volatile uint32_t s_ring_head, s_ring_tail;     // written by core 0 / core 1
+static volatile uint32_t s_lines_done;                  // lines fully rendered (core 1)
+static uint16_t __attribute__((aligned(4))) s_lcd_line[2][SSR_W];
+
+static void in_ram(on_line)(const ssr_line_t *l) {
+    while (s_ring_head - s_ring_tail >= RING) __wfe();
+    s_ring[s_ring_head % RING] = *l;
+    __dmb();
+    s_ring_head++;
+    __sev();
+}
+
+// the core is about to overwrite a palette / sprite buffer: lines 1..n must be rendered
+static void in_ram(video_wait)(uint32_t n) {
+    while ((int32_t) (s_lines_done - n) < 0) __wfe();
+}
+
+// ---- sound: the chip writes of each line (core 0), synthesized on core 1 ----
+#define SND_LINES 1024                  // ~4 frames of lines
+#define SND_EVS 1024                    // when full, core 0 waits for core 1 (nothing is lost)
+static uint8_t s_snd_line_n[SND_LINES];
+static ssr_snd_ev_t s_snd_ev[SND_EVS];
+static volatile uint32_t s_sl_head, s_sl_tail, s_se_head, s_se_tail;
+
+static void in_ram(on_events)(const ssr_snd_ev_t *ev, int n) {
+    while (s_sl_head - s_sl_tail >= SND_LINES || s_se_head - s_se_tail + (uint32_t) n > SND_EVS) __wfe();
+    const uint32_t h = s_se_head;
+    for (int i = 0; i < n; i++) s_snd_ev[(h + (uint32_t) i) % SND_EVS] = ev[i];
+    s_snd_line_n[s_sl_head % SND_LINES] = (uint8_t) n;
+    __dmb();
+    s_se_head = h + (uint32_t) n;
+    s_sl_head++;
+    __sev();
+}
+
+// core 1: synthesize one queued line; 0 if none
+static int in_ram(snd_step)() {
+    if (s_sl_tail == s_sl_head) return 0;
+    const int n = s_snd_line_n[s_sl_tail % SND_LINES];
+    const uint32_t e = s_se_tail % SND_EVS;
+    static ssr_snd_ev_t tmp[256];
+    const ssr_snd_ev_t *ev = &s_snd_ev[e];
+    if (e + (uint32_t) n > SND_EVS) {      // wraps: copy
+        for (int i = 0; i < n; i++) tmp[i] = s_snd_ev[(e + (uint32_t) i) % SND_EVS];
+        ev = tmp;
+    }
+    ssr_snd_render_line(ev, n);
+    __dmb();
+    s_se_tail += (uint32_t) n;
+    s_sl_tail++;
+    __sev();
+    return 1;
+}
+
+// synthesized samples (core 1) -> audio output (core 0, loop(): played straight from the ring)
+#define AUDIO_RING 2048                 // stereo frames, power of two (64 ms, ~4 frames)
+static int16_t s_audio_ring[AUDIO_RING * 2];
+static volatile uint32_t s_ar_head, s_ar_tail;
+
+static void in_ram(on_audio)(const int16_t *lr, int frames) {
+    const uint32_t h = s_ar_head;
+    const uint32_t room = AUDIO_RING - (h - s_ar_tail);
+    if ((uint32_t) frames > room) frames = (int) room;      // core 0 is late: drop
+    auto *dst = reinterpret_cast<uint32_t *>(s_audio_ring);
+    const auto *src = reinterpret_cast<const uint32_t *>(lr);
+    for (int i = 0; i < frames; i++) dst[(h + (uint32_t) i) & (AUDIO_RING - 1)] = src[i];
+    __dmb();
+    s_ar_head = h + (uint32_t) frames;
+}
+
+// play what core 1 synthesized (blocks while the output buffers are full); the ring part being
+// played is released only afterwards, so core 1 doesn't overwrite it
+static void in_ram(audio_play)(Audio *audio) {
+    const uint32_t t = s_ar_tail;
+    const uint32_t n = s_ar_head - t;
+    if (!n) return;
+    const uint32_t start = t & (AUDIO_RING - 1);
+    const uint32_t first = n < AUDIO_RING - start ? n : AUDIO_RING - start;    // up to the wrap
+    audio->play(&s_audio_ring[start * 2], (int) first);
+    if (n > first) audio->play(s_audio_ring, (int) (n - first));
+    __dmb();
+    s_ar_tail = t + n;
+}
+
+// a line waiting for the LCD DMA: synthesize sound meanwhile (core 1 only: single consumer)
+static void in_ram(lcd_idle)() {
+    if (get_core_num() == 1) snd_step();
+}
+
+static volatile bool s_core1_run;
+
+static void in_ram(core1_main)() {
+    int buf = 0;
+    while (s_core1_run) {
+        // sound first: it must never run dry; the picture can wait
+        while (snd_step()) {}
+        if (s_ring_tail == s_ring_head) {
+            __wfe();
+            continue;
+        }
+        const ssr_line_t *l = &s_ring[s_ring_tail % RING];
+        const int y = l->line;
+        Display *display = s_core->getDisplay();
+        if (y == 0) {
+            display->flush();   // previous frame's last line is on the wire
+            display->setDisplayBounds((int16_t) ((s_disp_w - s_out_w) / 2), (int16_t) ((s_disp_h - SSR_H) / 2),
+                                      (int16_t) s_out_w, (int16_t) SSR_H);
+        }
+        uint16_t *d = s_lcd_line[buf];      // the other one may still be on the wire
+        buf ^= 1;
+        ssr_render_line(l, d);
+        d += s_crop;
+        // the snapshot is used: the core may reuse it
+        __dmb();
+        s_ring_tail++;
+        s_lines_done++;
+        __sev();
+        Osd::line(d, y, s_out_w);
+        display->put(d, (uint32_t) s_out_w);
+    }
+    s_core->getDisplay()->flush();
+    s_core1_run = true;     // acknowledge the stop
+    while (true) __wfe();
+}
+
+static void core1_stop() {
+    if (!s_core1_run) return;
+    // everything queued done: lines drawn, sound synthesized
+    while (s_ring_tail != s_ring_head || s_sl_tail != s_sl_head) tight_loop_contents();
+    s_core1_run = false;
+    __sev();
+    while (!s_core1_run) tight_loop_contents();
+    multicore_reset_core1();
+    s_core1_run = false;
+}
+
+// flash writes (saves, config, "flash:" files) stop XIP: core 1 is stopped around them and
+// restarted where it was
+static bool s_core1_paused;
+
+static void core1_flash_pause() {
+    s_core1_paused = s_core1_run;
+    core1_stop();
+}
+
+static void core1_flash_resume() {
+    if (!s_core1_paused) return;
+    s_core1_paused = false;
+    s_core1_run = true;
+    multicore_reset_core1();
+    multicore_launch_core1(core1_main);
+}
+#else
+static void on_line(const ssr_line_t *l) {
+    static uint16_t out[SSR_W];
+    ssr_render_line(l, out);
+    s_core->getDisplay()->setCursor((int16_t) ((s_disp_w - s_out_w) / 2), (int16_t) ((s_disp_h - SSR_H) / 2 + l->line));
+    s_core->getDisplay()->put(out + s_crop, (uint32_t) s_out_w);
+}
+
+static void on_audio(const int16_t *lr, int frames) {
+    if (s_audio_frames + frames > SSR_AUDIO_MAX_FRAMES) frames = SSR_AUDIO_MAX_FRAMES - s_audio_frames;
+    if (frames <= 0) return;
+    memcpy(&s_audio[s_audio_frames * 2], lr, (size_t) frames * 4);
+    s_audio_frames += frames;
+}
+#endif
+
+SSRPico::SSRPico(const Display::Settings &displaySettings) : Core(displaySettings, Arcade) {
+    s_core = this;
+    s_disp_w = displaySettings.displaySize.x;
+    s_disp_h = displaySettings.displaySize.y;
+    // 288x224: centred, or its middle 240 columns on a 240 pixel wide display
+    s_out_w = s_disp_w >= SSR_W ? SSR_W : s_disp_w;
+    s_crop = (SSR_W - s_out_w) / 2;
+    // 4 output buffers of 256 frames (32 ms queued): the pool stays at 4 KB of the little RAM left
+    getAudio()->setup(SSR_AUDIO_RATE, 256);
+}
+
+// ---- save states: streamed block by block from/to the file ----
+struct StateFile {
+    const Io::File *file;
+    uint32_t offset;
+};
+
+static int state_write(void *ctx, const void *data, uint32_t len) {
+    auto *s = static_cast<StateFile *>(ctx);
+    if (s->file->write(s->offset, len, static_cast<const char *>(data)) != (int32_t) len) return -1;
+    s->offset += len;
+    return 0;
+}
+
+static int state_read(void *ctx, void *data, uint32_t len) {
+    auto *s = static_cast<StateFile *>(ctx);
+    if (s->file->read(s->offset, len, static_cast<char *>(data)) != (int32_t) len) return -1;
+    s->offset += len;
+    return 0;
+}
+
+static void save_state(const std::string &path) {
+    const Io::File file(path, Io::File::OpenMode::Write);
+    if (!file.isOpen()) {
+        printf("SSRPico: could not open %s for writing\r\n", path.c_str());
+        return;
+    }
+    StateFile s{&file, 0};
+    const int ret = ssr_state_save(state_write, &s);
+    printf("SSRPico: %s %s (%lu bytes)\r\n", ret ? "could not save state" : "state saved to",
+           path.c_str(), (unsigned long) s.offset);
+}
+
+static void load_state(const std::string &path) {
+    const Io::File file(path);
+    if (!file.isOpen()) return;     // no state yet
+    StateFile s{&file, 0};
+    const int ret = ssr_state_load(state_read, &s);
+    printf("SSRPico: %s %s\r\n", ret == 0 ? "state loaded from" : "ignoring state (other game/version):",
+           path.c_str());
+    if (ret) ssr_reset();
+}
+
+// ---- EEPROM / NVRAM (.srm: raw bytes) ----
+static void load_nvram(const std::string &path) {
+    uint32_t size = 0;
+    uint8_t *nv = ssr_nvram(&size);
+    if (!nv || !size) return;
+    const Io::File file(path);
+    if (!file.isOpen()) return;
+    const int32_t n = file.read(0, size, reinterpret_cast<char *>(nv));
+    printf("SSRPico: nvram loaded from %s (%li bytes)\r\n", path.c_str(), (long) n);
+}
+
+static void save_nvram(const std::string &path) {
+    uint32_t size = 0;
+    const uint8_t *nv = ssr_nvram(&size);
+    if (!nv || !size) return;
+    if (!writeSaveFile(path, nv, size)) {
+        printf("SSRPico: could not save nvram to %s\r\n", path.c_str());
+        return;
+    }
+    printf("SSRPico: nvram saved to %s\r\n", path.c_str());
+}
+
+bool SSRPico::loadRom(const Io::File &file) {
+    printf("SSRPico::loadRom: %s\r\n", file.getName().c_str());
+    m_romName = file.getName();
+    m_sramPath = getSavesPath(Arcade) + "/" + Utility::removeExt(Utility::baseName(m_romName)) + ".srm";
+    m_savePath = Utility::replace(m_sramPath, ".srm", ".sav");
+
+#ifdef PICO_BUILD
+    static const ssr_audio_t audio = {SSR_AUDIO_RATE, on_audio, on_events};   // synthesized on core 1
+    ssr_video_wait = video_wait;
+#else
+    static const ssr_audio_t audio = {SSR_AUDIO_RATE, on_audio, nullptr};     // synthesized inline
+#endif
+    ssr_set_audio(&audio);
+    const auto pack = reinterpret_cast<const uint8_t *>(file.getPtr());
+    const int err = pack ? ssr_load(pack, file.getLength()) : -1;
+    if (err) {
+        printf("SSRPico::loadRom: not a valid .ssr pack (error %d): make one with ssrpack.py\r\n", err);
+        return false;
+    }
+    ssr_reset();
+    printf("SSRPico: %s '%s', %lu KB\r\n", ssr_header()->name, ssr_header()->title,
+           (unsigned long) (file.getLength() >> 10));
+    // EEPROM, then resume where the game was left (both saved by close())
+    load_nvram(m_sramPath);
+    if (resumeState()) load_state(m_savePath);
+    {
+        uint32_t size = 0;
+        const uint8_t *nv = ssr_nvram(&size);
+        s_save_watch.sync(nv, size);
+    }
+
+    getDisplay()->clear();
+#ifdef PICO_BUILD
+    getDisplay()->flush();
+    st7789_idle = lcd_idle;
+    s_core1_run = true;
+    multicore_reset_core1();
+    multicore_launch_core1(core1_main);
+    io_flash_set_core1_pause(core1_flash_pause, core1_flash_resume);
+#endif
+    return true;
+}
+
+bool in_ram(SSRPico::loop)() {
+    if (!Core::loop()) {
+#ifdef PICO_BUILD
+        core1_stop();   // before anything writes to flash (config, saves)
+#endif
+        return false;
+    }
+
+    // retropico A -> shoot, B -> jump, SELECT -> coin (SELECT + START quits)
+    const uint16_t buttons = getInput()->getButtons();
+    uint32_t pad = 0;
+    if (buttons & Input::Button::UP) pad |= SSR_UP;
+    if (buttons & Input::Button::DOWN) pad |= SSR_DOWN;
+    if (buttons & Input::Button::LEFT) pad |= SSR_LEFT;
+    if (buttons & Input::Button::RIGHT) pad |= SSR_RIGHT;
+    if (buttons & Input::Button::B1) pad |= SSR_B1;
+    if (buttons & Input::Button::B2) pad |= SSR_B2;
+    if (buttons & Input::Button::SELECT) pad |= SSR_COIN;
+    if (buttons & Input::Button::START) pad |= SSR_START;
+    ssr_set_pad(0, pad);
+
+#ifdef PICO_BUILD
+    // pacing: a deadline per frame (the sound comes from core 1, a frame or so behind, so play()
+    // alone can't pace); play() blocking when the output is full absorbs the drift between the
+    // two clocks. Auto frameskip: skip the next render once more than half a frame late.
+    static uint64_t deadline;
+    static bool late, render = true;
+    const uint32_t frame_us = ssr_frame_us();
+    if (!deadline) deadline = time_us_64() + frame_us;
+    render = !(late && render);
+    ssr_run_frame(render, on_line);
+    const uint64_t t = time_us_64();
+    if (t < deadline) {
+        busy_wait_until(from_us_since_boot(deadline));
+        late = false;
+    } else {
+        late = t - deadline > frame_us / 2;
+        if (t - deadline > 4 * frame_us) deadline = t;      // way behind (loading, ...): restart
+    }
+    deadline += frame_us;
+    audio_play(getAudio());
+#else
+    s_audio_frames = 0;
+    ssr_run_frame(1, on_line);
+    if (getOverlay()->isVisible()) getOverlay()->onDraw({});
+    getDisplay()->flip();
+    // EEPROM / NVRAM: written a few seconds after the game changed it (not only when quitting)
+    {
+        uint32_t size = 0;
+        const uint8_t *nv = ssr_nvram(&size);
+        if (s_save_watch.poll(nv, size)) save_nvram(m_sramPath);
+    }
+
+    if (s_audio_frames) getAudio()->play(s_audio, s_audio_frames);
+#endif
+
+    return true;
+}
+
+void SSRPico::close() {
+    printf("SSRPico::close()\r\n");
+#ifdef PICO_BUILD
+    core1_stop();   // every queued line drawn and sound synthesized: the state is complete
+    io_flash_set_core1_pause(nullptr, nullptr);
+    st7789_idle = nullptr;
+#endif
+    save_nvram(m_sramPath);
+    save_state(m_savePath);
+}
