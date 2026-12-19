@@ -78,8 +78,10 @@ static volatile uint32_t s_ring_head, s_ring_tail;     // written by core 0 / co
 static volatile uint32_t s_lines_done;                  // lines fully rendered (core 1)
 static uint16_t __attribute__((aligned(4))) s_lcd_line[2][320];
 
+static int snd_step();
+
 static void in_ram(on_line)(const cps_line_t *l) {
-    while (s_ring_head - s_ring_tail >= RING) __wfe();
+    while (s_ring_head - s_ring_tail >= RING) if (!snd_step()) __wfe();     // core 1 behind: help with the sound
     if (s_out_h != CPS_H && (l->line & 3) == 3) {
         // 240 wide: 3 lines of 4 are shown; a dropped line keeps the numbering (video_wait)
         s_ring[s_ring_head % RING].line = 0xffff;
@@ -93,7 +95,7 @@ static void in_ram(on_line)(const cps_line_t *l) {
 
 // the core is about to overwrite a palette / sprite buffer: lines 1..n must be rendered
 static void in_ram(video_wait)(uint32_t n) {
-    while ((int32_t) (s_lines_done - n) < 0) __wfe();
+    while ((int32_t) (s_lines_done - n) < 0) if (!snd_step()) __wfe();
 }
 
 // ---- sound: the chip writes of each line (core 0), synthesized on core 1 ----
@@ -114,9 +116,16 @@ static void in_ram(on_events)(const cps_snd_ev_t *ev, int n) {
     __sev();
 }
 
-// core 1: synthesize one queued line; 0 if none
+// either core: synthesize one queued line; 0 if none, or if the other core is at it. Core 0 helps
+// whenever it would wait (core 1 behind, end of frame); the lock keeps the lines in order.
+static spin_lock_t *s_snd_lock;
+
 static int in_ram(snd_step)() {
-    if (s_sl_tail == s_sl_head) return 0;
+    if (s_sl_tail == s_sl_head || !spin_try_lock_unsafe(s_snd_lock)) return 0;
+    if (s_sl_tail == s_sl_head) {
+        spin_unlock_unsafe(s_snd_lock);
+        return 0;
+    }
     const int n = s_snd_line_n[s_sl_tail % SND_LINES];
     const uint32_t e = s_se_tail % SND_EVS;
     static cps_snd_ev_t tmp[256];
@@ -129,11 +138,12 @@ static int in_ram(snd_step)() {
     __dmb();
     s_se_tail += (uint32_t) n;
     s_sl_tail++;
+    spin_unlock_unsafe(s_snd_lock);
     __sev();
     return 1;
 }
 
-// synthesized samples (core 1) -> audio output (core 0, loop(): played straight from the ring)
+// synthesized samples (either core, one at a time) -> audio output (core 0, loop(): played straight from the ring)
 #define AUDIO_RING 2048                 // stereo frames, power of two (64 ms, ~4 frames)
 static int16_t s_audio_ring[AUDIO_RING * 2];
 static volatile uint32_t s_ar_head, s_ar_tail;
@@ -215,7 +225,7 @@ static void in_ram(core1_main)() {
 static void core1_stop() {
     if (!s_core1_run) return;
     // everything queued done: lines drawn, sound synthesized
-    while (s_ring_tail != s_ring_head || s_sl_tail != s_sl_head) tight_loop_contents();
+    while (s_ring_tail != s_ring_head || s_sl_tail != s_sl_head) snd_step();
     s_core1_run = false;
     __sev();
     while (!s_core1_run) tight_loop_contents();
@@ -369,6 +379,7 @@ bool CPSPico::loadRom(const Io::File &file) {
 #ifdef PICO_BUILD
     getDisplay()->flush();
     st7789_idle = lcd_idle;
+    if (!s_snd_lock) s_snd_lock = spin_lock_instance(spin_lock_claim_unused(true));
     s_core1_run = true;
     multicore_reset_core1();
     multicore_launch_core1(core1_main);
@@ -410,7 +421,7 @@ bool in_ram(CPSPico::loop)() {
     cps_run_frame(render, on_line);
     const uint64_t t = time_us_64();
     if (t < deadline) {
-        busy_wait_until(from_us_since_boot(deadline));
+        while (time_us_64() < deadline) snd_step();     // spare time: help with the sound
         late = false;
     } else {
         late = t - deadline > frame_us / 2;
