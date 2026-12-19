@@ -37,7 +37,7 @@ Each system is its own emulator, written for the RP2040 / RP2350 and kept in its
 | Super Nintendo | [snespico](https://github.com/retropico-dev/retropico-snes) | | ✓ | Super FX, DSP-1, S-RTC, ... |
 | Arcade: Capcom CPS1 / CPS1.5 | [cpspico](https://github.com/retropico-dev/retropico-cps1) | | ✓ | standalone core, `.cps` packs, see [Arcade](#arcade) |
 | Arcade: Toki (TAD 1989) | [tokipico](https://github.com/retropico-dev/retropico-toki) | | ✓ | standalone core, `.tok` pack, see [Arcade](#arcade) |
-| Arcade: Sunset Riders (Konami 1991) | [ssrpico](https://github.com/retropico-dev/retropico-ssriders) | | ✓ | standalone core, `.ssr` pack, see [Arcade](#arcade) |
+| Arcade: Sunset Riders (Konami 1991) | [ssrpico](https://github.com/retropico-dev/retropico-ssriders) | | ✓ | standalone core, `.ssr` pack, see [Arcade](#arcade), full speed (59.2 fps) |
 
 Each core's README lists what is emulated, the supported mappers / chips and the expected speed.
 
