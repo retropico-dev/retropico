@@ -1,14 +1,14 @@
 //
-// ssrpico (Sunset Riders, Konami 1991) arcade core for retropico (RP2350 and Linux only)
+// konpico (Konami 1991 board: Sunset Riders, Turtles in Time) arcade core for retropico (RP2350 and Linux only)
 //
 // A standalone arcade core: built as sd:/cores/kon.bin, written to the arcade bank by the UI when a
 // .kon game (Sunset Riders, Turtles in Time) is launched.
 //
-// Games are .kon packs (external/cores/ssrpico/tools/ssrpack.py: MAME's ssriders.zip, gfx
+// Games are .kon packs (external/cores/konpico/tools/konpack.py: MAME's ssriders.zip, gfx
 // pre-decoded), read in place from the flash file system like any other rom.
 //
-// Pico (same split as ssrpico's own front-end):
-//   core 0: 68000 + Z80 + K053260 (ssr_run_frame). Each visible line is a small snapshot of the
+// Pico (same split as konpico's own front-end):
+//   core 0: 68000 + Z80 + K053260 (kon_run_frame). Each visible line is a small snapshot of the
 //           video registers, queued for core 1; the YM2151 writes and K053260 samples of each line
 //           are queued too.
 //   core 1: synthesizes the queued sound first (it must not run dry), then renders the queued
@@ -19,12 +19,12 @@
 //
 
 #include "platform.h"
-#include "ssrpico.h"
+#include "konpico.h"
 #include "retropico_osd.h"
 #include "retropico_save.h"
 
 extern "C" {
-#include "ssr.h"
+#include "kon.h"
 }
 
 #ifdef PICO_BUILD
@@ -36,27 +36,27 @@ extern "C" {
 using namespace retropico;
 using namespace p2d;
 
-#define SSR_AUDIO_RATE 32000
-#define SSR_AUDIO_MAX_FRAMES 2048       // per emulated frame (~537)
+#define KON_AUDIO_RATE 32000
+#define KON_AUDIO_MAX_FRAMES 2048       // per emulated frame (~537)
 
-static SSRPico *s_core;
+static KonPico *s_core;
 static SaveWatch s_save_watch;
 static int s_disp_w, s_disp_h, s_out_w, s_crop;
 
 #ifndef PICO_BUILD
-static int16_t s_audio[SSR_AUDIO_MAX_FRAMES * 2];
+static int16_t s_audio[KON_AUDIO_MAX_FRAMES * 2];
 static int s_audio_frames;
 #endif
 
 #ifdef PICO_BUILD
 // ---- video: line snapshots (core 0 -> core 1) ----
 #define RING 32
-static ssr_line_t s_ring[RING];
+static kon_line_t s_ring[RING];
 static volatile uint32_t s_ring_head, s_ring_tail;     // written by core 0 / core 1
 static volatile uint32_t s_lines_done;                  // lines fully rendered (core 1)
-static uint16_t __attribute__((aligned(4))) s_lcd_line[2][SSR_W];
+static uint16_t __attribute__((aligned(4))) s_lcd_line[2][KON_W];
 
-static void in_ram(on_line)(const ssr_line_t *l) {
+static void in_ram(on_line)(const kon_line_t *l) {
     while (s_ring_head - s_ring_tail >= RING) __wfe();
     s_ring[s_ring_head % RING] = *l;
     __dmb();
@@ -73,10 +73,10 @@ static void in_ram(video_wait)(uint32_t n) {
 #define SND_LINES 1024                  // ~4 frames of lines
 #define SND_EVS 1024                    // when full, core 0 waits for core 1 (nothing is lost)
 static uint8_t s_snd_line_n[SND_LINES];
-static ssr_snd_ev_t s_snd_ev[SND_EVS];
+static kon_snd_ev_t s_snd_ev[SND_EVS];
 static volatile uint32_t s_sl_head, s_sl_tail, s_se_head, s_se_tail;
 
-static void in_ram(on_events)(const ssr_snd_ev_t *ev, int n) {
+static void in_ram(on_events)(const kon_snd_ev_t *ev, int n) {
     while (s_sl_head - s_sl_tail >= SND_LINES || s_se_head - s_se_tail + (uint32_t) n > SND_EVS) __wfe();
     const uint32_t h = s_se_head;
     for (int i = 0; i < n; i++) s_snd_ev[(h + (uint32_t) i) % SND_EVS] = ev[i];
@@ -92,13 +92,13 @@ static int in_ram(snd_step)() {
     if (s_sl_tail == s_sl_head) return 0;
     const int n = s_snd_line_n[s_sl_tail % SND_LINES];
     const uint32_t e = s_se_tail % SND_EVS;
-    static ssr_snd_ev_t tmp[256];
-    const ssr_snd_ev_t *ev = &s_snd_ev[e];
+    static kon_snd_ev_t tmp[256];
+    const kon_snd_ev_t *ev = &s_snd_ev[e];
     if (e + (uint32_t) n > SND_EVS) {      // wraps: copy
         for (int i = 0; i < n; i++) tmp[i] = s_snd_ev[(e + (uint32_t) i) % SND_EVS];
         ev = tmp;
     }
-    ssr_snd_render_line(ev, n);
+    kon_snd_render_line(ev, n);
     __dmb();
     s_se_tail += (uint32_t) n;
     s_sl_tail++;
@@ -152,17 +152,17 @@ static void in_ram(core1_main)() {
             __wfe();
             continue;
         }
-        const ssr_line_t *l = &s_ring[s_ring_tail % RING];
+        const kon_line_t *l = &s_ring[s_ring_tail % RING];
         const int y = l->line;
         Display *display = s_core->getDisplay();
         if (y == 0) {
             display->flush();   // previous frame's last line is on the wire
-            display->setDisplayBounds((int16_t) ((s_disp_w - s_out_w) / 2), (int16_t) ((s_disp_h - SSR_H) / 2),
-                                      (int16_t) s_out_w, (int16_t) SSR_H);
+            display->setDisplayBounds((int16_t) ((s_disp_w - s_out_w) / 2), (int16_t) ((s_disp_h - KON_H) / 2),
+                                      (int16_t) s_out_w, (int16_t) KON_H);
         }
         uint16_t *d = s_lcd_line[buf];      // the other one may still be on the wire
         buf ^= 1;
-        ssr_render_line(l, d);
+        kon_render_line(l, d);
         d += s_crop;
         // the snapshot is used: the core may reuse it
         __dmb();
@@ -205,27 +205,27 @@ static void core1_flash_resume() {
     multicore_launch_core1(core1_main);
 }
 #else
-static void on_line(const ssr_line_t *l) {
-    static uint16_t out[SSR_W];
-    ssr_render_line(l, out);
-    s_core->getDisplay()->setCursor((int16_t) ((s_disp_w - s_out_w) / 2), (int16_t) ((s_disp_h - SSR_H) / 2 + l->line));
+static void on_line(const kon_line_t *l) {
+    static uint16_t out[KON_W];
+    kon_render_line(l, out);
+    s_core->getDisplay()->setCursor((int16_t) ((s_disp_w - s_out_w) / 2), (int16_t) ((s_disp_h - KON_H) / 2 + l->line));
     s_core->getDisplay()->put(out + s_crop, (uint32_t) s_out_w);
 }
 
 static void on_audio(const int16_t *lr, int frames) {
-    if (s_audio_frames + frames > SSR_AUDIO_MAX_FRAMES) frames = SSR_AUDIO_MAX_FRAMES - s_audio_frames;
+    if (s_audio_frames + frames > KON_AUDIO_MAX_FRAMES) frames = KON_AUDIO_MAX_FRAMES - s_audio_frames;
     if (frames <= 0) return;
     memcpy(&s_audio[s_audio_frames * 2], lr, (size_t) frames * 4);
     s_audio_frames += frames;
 }
 #endif
 
-SSRPico::SSRPico(const Display::Settings &displaySettings) : Core(displaySettings, Arcade) {
+KonPico::KonPico(const Display::Settings &displaySettings) : Core(displaySettings, Arcade) {
     s_core = this;
     s_disp_w = displaySettings.displaySize.x;
     s_disp_h = displaySettings.displaySize.y;
     // 4 output buffers of 256 frames (32 ms queued): the pool stays at 4 KB of the little RAM left
-    getAudio()->setup(SSR_AUDIO_RATE, 256);
+    getAudio()->setup(KON_AUDIO_RATE, 256);
 }
 
 // ---- save states: streamed block by block from/to the file ----
@@ -251,12 +251,12 @@ static int state_read(void *ctx, void *data, uint32_t len) {
 static void save_state(const std::string &path) {
     const Io::File file(path, Io::File::OpenMode::Write);
     if (!file.isOpen()) {
-        printf("SSRPico: could not open %s for writing\r\n", path.c_str());
+        printf("KonPico: could not open %s for writing\r\n", path.c_str());
         return;
     }
     StateFile s{&file, 0};
-    const int ret = ssr_state_save(state_write, &s);
-    printf("SSRPico: %s %s (%lu bytes)\r\n", ret ? "could not save state" : "state saved to",
+    const int ret = kon_state_save(state_write, &s);
+    printf("KonPico: %s %s (%lu bytes)\r\n", ret ? "could not save state" : "state saved to",
            path.c_str(), (unsigned long) s.offset);
 }
 
@@ -264,65 +264,65 @@ static void load_state(const std::string &path) {
     const Io::File file(path);
     if (!file.isOpen()) return;     // no state yet
     StateFile s{&file, 0};
-    const int ret = ssr_state_load(state_read, &s);
-    printf("SSRPico: %s %s\r\n", ret == 0 ? "state loaded from" : "ignoring state (other game/version):",
+    const int ret = kon_state_load(state_read, &s);
+    printf("KonPico: %s %s\r\n", ret == 0 ? "state loaded from" : "ignoring state (other game/version):",
            path.c_str());
-    if (ret) ssr_reset();
+    if (ret) kon_reset();
 }
 
 // ---- EEPROM / NVRAM (.srm: raw bytes) ----
 static void load_nvram(const std::string &path) {
     uint32_t size = 0;
-    uint8_t *nv = ssr_nvram(&size);
+    uint8_t *nv = kon_nvram(&size);
     if (!nv || !size) return;
     const Io::File file(path);
     if (!file.isOpen()) return;
     const int32_t n = file.read(0, size, reinterpret_cast<char *>(nv));
-    printf("SSRPico: nvram loaded from %s (%li bytes)\r\n", path.c_str(), (long) n);
+    printf("KonPico: nvram loaded from %s (%li bytes)\r\n", path.c_str(), (long) n);
 }
 
 static void save_nvram(const std::string &path) {
     uint32_t size = 0;
-    const uint8_t *nv = ssr_nvram(&size);
+    const uint8_t *nv = kon_nvram(&size);
     if (!nv || !size) return;
     if (!writeSaveFile(path, nv, size)) {
-        printf("SSRPico: could not save nvram to %s\r\n", path.c_str());
+        printf("KonPico: could not save nvram to %s\r\n", path.c_str());
         return;
     }
-    printf("SSRPico: nvram saved to %s\r\n", path.c_str());
+    printf("KonPico: nvram saved to %s\r\n", path.c_str());
 }
 
-bool SSRPico::loadRom(const Io::File &file) {
-    printf("SSRPico::loadRom: %s\r\n", file.getName().c_str());
+bool KonPico::loadRom(const Io::File &file) {
+    printf("KonPico::loadRom: %s\r\n", file.getName().c_str());
     m_romName = file.getName();
     m_sramPath = getSavesPath(Arcade) + "/" + Utility::removeExt(Utility::baseName(m_romName)) + ".srm";
     m_savePath = Utility::replace(m_sramPath, ".srm", ".sav");
 
 #ifdef PICO_BUILD
-    static const ssr_audio_t audio = {SSR_AUDIO_RATE, on_audio, on_events};   // synthesized on core 1
-    ssr_video_wait = video_wait;
+    static const kon_audio_t audio = {KON_AUDIO_RATE, on_audio, on_events};   // synthesized on core 1
+    kon_video_wait = video_wait;
 #else
-    static const ssr_audio_t audio = {SSR_AUDIO_RATE, on_audio, nullptr};     // synthesized inline
+    static const kon_audio_t audio = {KON_AUDIO_RATE, on_audio, nullptr};     // synthesized inline
 #endif
-    ssr_set_audio(&audio);
+    kon_set_audio(&audio);
     const auto pack = reinterpret_cast<const uint8_t *>(file.getPtr());
-    const int err = pack ? ssr_load(pack, file.getLength()) : -1;
+    const int err = pack ? kon_load(pack, file.getLength()) : -1;
     if (err) {
-        printf("SSRPico::loadRom: not a valid .kon pack (error %d): make one with ssrpack.py\r\n", err);
+        printf("KonPico::loadRom: not a valid .kon pack (error %d): make one with konpack.py\r\n", err);
         return false;
     }
     // 288x224 (Turtles in Time 304x224): centred, or its middle columns on a narrower display
-    s_out_w = s_disp_w >= ssr_width() ? ssr_width() : s_disp_w;
-    s_crop = (ssr_width() - s_out_w) / 2;
-    ssr_reset();
-    printf("SSRPico: %s '%s', %lu KB\r\n", ssr_header()->name, ssr_header()->title,
+    s_out_w = s_disp_w >= kon_width() ? kon_width() : s_disp_w;
+    s_crop = (kon_width() - s_out_w) / 2;
+    kon_reset();
+    printf("KonPico: %s '%s', %lu KB\r\n", kon_header()->name, kon_header()->title,
            (unsigned long) (file.getLength() >> 10));
     // EEPROM, then resume where the game was left (both saved by close())
     load_nvram(m_sramPath);
     if (resumeState()) load_state(m_savePath);
     {
         uint32_t size = 0;
-        const uint8_t *nv = ssr_nvram(&size);
+        const uint8_t *nv = kon_nvram(&size);
         s_save_watch.sync(nv, size);
     }
 
@@ -338,7 +338,7 @@ bool SSRPico::loadRom(const Io::File &file) {
     return true;
 }
 
-bool in_ram(SSRPico::loop)() {
+bool in_ram(KonPico::loop)() {
     if (!Core::loop()) {
 #ifdef PICO_BUILD
         core1_stop();   // before anything writes to flash (config, saves)
@@ -349,15 +349,15 @@ bool in_ram(SSRPico::loop)() {
     // retropico A -> shoot, B -> jump, SELECT -> coin (SELECT + START quits)
     const uint16_t buttons = getInput()->getButtons();
     uint32_t pad = 0;
-    if (buttons & Input::Button::UP) pad |= SSR_UP;
-    if (buttons & Input::Button::DOWN) pad |= SSR_DOWN;
-    if (buttons & Input::Button::LEFT) pad |= SSR_LEFT;
-    if (buttons & Input::Button::RIGHT) pad |= SSR_RIGHT;
-    if (buttons & Input::Button::B1) pad |= SSR_B1;
-    if (buttons & Input::Button::B2) pad |= SSR_B2;
-    if (buttons & Input::Button::SELECT) pad |= SSR_COIN;
-    if (buttons & Input::Button::START) pad |= SSR_START;
-    ssr_set_pad(0, pad);
+    if (buttons & Input::Button::UP) pad |= KON_UP;
+    if (buttons & Input::Button::DOWN) pad |= KON_DOWN;
+    if (buttons & Input::Button::LEFT) pad |= KON_LEFT;
+    if (buttons & Input::Button::RIGHT) pad |= KON_RIGHT;
+    if (buttons & Input::Button::B1) pad |= KON_B1;
+    if (buttons & Input::Button::B2) pad |= KON_B2;
+    if (buttons & Input::Button::SELECT) pad |= KON_COIN;
+    if (buttons & Input::Button::START) pad |= KON_START;
+    kon_set_pad(0, pad);
 
 #ifdef PICO_BUILD
     // pacing: a deadline per frame (the sound comes from core 1, a frame or so behind, so play()
@@ -365,10 +365,10 @@ bool in_ram(SSRPico::loop)() {
     // two clocks. Auto frameskip: skip the next render once more than half a frame late.
     static uint64_t deadline;
     static bool late, render = true;
-    const uint32_t frame_us = ssr_frame_us();
+    const uint32_t frame_us = kon_frame_us();
     if (!deadline) deadline = time_us_64() + frame_us;
     render = !(late && render);
-    ssr_run_frame(render, on_line);
+    kon_run_frame(render, on_line);
     const uint64_t t = time_us_64();
     if (t < deadline) {
         busy_wait_until(from_us_since_boot(deadline));
@@ -381,13 +381,13 @@ bool in_ram(SSRPico::loop)() {
     audio_play(getAudio());
 #else
     s_audio_frames = 0;
-    ssr_run_frame(1, on_line);
+    kon_run_frame(1, on_line);
     if (getOverlay()->isVisible()) getOverlay()->onDraw({});
     getDisplay()->flip();
     // EEPROM / NVRAM: written a few seconds after the game changed it (not only when quitting)
     {
         uint32_t size = 0;
-        const uint8_t *nv = ssr_nvram(&size);
+        const uint8_t *nv = kon_nvram(&size);
         if (s_save_watch.poll(nv, size)) save_nvram(m_sramPath);
     }
 
@@ -397,8 +397,8 @@ bool in_ram(SSRPico::loop)() {
     return true;
 }
 
-void SSRPico::close() {
-    printf("SSRPico::close()\r\n");
+void KonPico::close() {
+    printf("KonPico::close()\r\n");
 #ifdef PICO_BUILD
     core1_stop();   // every queued line drawn and sound synthesized: the state is complete
     io_flash_set_core1_pause(nullptr, nullptr);

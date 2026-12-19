@@ -1,33 +1,33 @@
 cmake_minimum_required(VERSION 3.13)
 #set(CMAKE_VERBOSE_MAKEFILE ON CACHE BOOL "ON")
 
-project(retropico-ssriders)
+project(retropico-konami)
 
-# ssrpico emulator core (external/cores/ssrpico/core): ssrcore static library (+ ssr_m68k, ssr_z80)
-if (NOT TARGET ssrcore)
-    add_subdirectory(${CMAKE_SOURCE_DIR}/external/cores/ssrpico/core ${CMAKE_BINARY_DIR}/ssrpico-core)
+# konpico emulator core (external/cores/konpico/core): koncore static library (+ kon_m68k, kon_z80)
+if (NOT TARGET koncore)
+    add_subdirectory(${CMAKE_SOURCE_DIR}/external/cores/konpico/core ${CMAKE_BINARY_DIR}/konpico-core)
 endif ()
 
 # set source files
-file(GLOB SSR_SOURCES
+file(GLOB KON_SOURCES
         ${CMAKE_CURRENT_SOURCE_DIR}/../*.c*
         ${CMAKE_CURRENT_SOURCE_DIR}/*.c*
 )
-set(SSR_INCLUDES
+set(KON_INCLUDES
         ${CMAKE_CURRENT_SOURCE_DIR}
         ${CMAKE_CURRENT_SOURCE_DIR}/..
 )
-set(SSR_FLAGS
-        -DMB_SSRPICO
+set(KON_FLAGS
+        -DMB_KONPICO
 )
 
 ####################
-# ssrpico binary
+# konpico binary
 ####################
-add_executable(${PROJECT_NAME} ${SSR_SOURCES})
-target_include_directories(${PROJECT_NAME} PUBLIC ${SSR_INCLUDES})
-target_compile_definitions(${PROJECT_NAME} PUBLIC ${SSR_FLAGS})
-target_link_libraries(${PROJECT_NAME} ssrcore retropico-common)
+add_executable(${PROJECT_NAME} ${KON_SOURCES})
+target_include_directories(${PROJECT_NAME} PUBLIC ${KON_INCLUDES})
+target_compile_definitions(${PROJECT_NAME} PUBLIC ${KON_FLAGS})
+target_link_libraries(${PROJECT_NAME} koncore retropico-common)
 if (NOT PLATFORM_LINUX)
     target_link_libraries(${PROJECT_NAME} pico_multicore)
 endif ()
@@ -40,7 +40,7 @@ endif ()
 if (NOT PLATFORM_LINUX)
     if (PICO_USE_BOOTLOADER)
         retropico_setup_ld(${PROJECT_NAME} "${CMAKE_SOURCE_DIR}/src/bootloader/memmap_arcade.ld")
-        target_compile_definitions(${PROJECT_NAME} PUBLIC ${SSR_FLAGS} PICO_USE_BOOTLOADER)
+        target_compile_definitions(${PROJECT_NAME} PUBLIC ${KON_FLAGS} PICO_USE_BOOTLOADER)
     else ()
         target_set_pico2d_stuff(${PROJECT_NAME})
     endif ()
