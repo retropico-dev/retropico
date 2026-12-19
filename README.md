@@ -37,7 +37,7 @@ Each system is its own emulator, written for the RP2040 / RP2350 and kept in its
 | Super Nintendo | [snespico](https://github.com/retropico-dev/retropico-snes) | | ✓ | Super FX, DSP-1, S-RTC, ... |
 | Arcade: Capcom CPS1 / CPS1.5 | [cpspico](https://github.com/retropico-dev/retropico-cps1) | | ✓ | standalone core, `.cps` packs, see [Arcade](#arcade) |
 | Arcade: Toki (TAD 1989) | [tokipico](https://github.com/retropico-dev/retropico-toki) | | ✓ | standalone core, `.tok` pack, see [Arcade](#arcade) |
-| Arcade: Sunset Riders, Turtles in Time (Konami 1991) | [ssrpico](https://github.com/retropico-dev/retropico-ssriders) | | ✓ | standalone core `kon.bin`, `.kon` packs, see [Arcade](#arcade), Sunset Riders at full speed (59.2 fps) |
+| Arcade: Sunset Riders, Turtles in Time (Konami 1991) | [ssrpico](https://github.com/retropico-dev/retropico-konami) | | ✓ | standalone core `kon.bin`, `.kon` packs, see [Arcade](#arcade), Sunset Riders at full speed (59.2 fps) |
 
 Each core's README lists what is emulated, the supported mappers / chips and the expected speed.
 
@@ -133,7 +133,7 @@ missing or wrong core is reported by the UI, and nothing is written to the flash
 |---|---|---|
 | Capcom CPS1 / CPS1.5 | `cores/cps.bin` | `.cps`, made on a PC from MAME zips with cpspico's [`tools/cps1pack.py`](https://github.com/retropico-dev/retropico-cps1/blob/main/tools/cps1pack.py) (`cps1pack.py ffight.zip -o ffight.cps`; QSound games also need `qsound.zip`) |
 | Toki | `cores/tok.bin` | `.tok`, from MAME's `toki.zip` with tokipico's [`tools/tokipack.py`](https://github.com/retropico-dev/retropico-toki/blob/main/tools/tokipack.py) (`tokipack.py toki.zip -o toki.tok`) |
-| Sunset Riders, Turtles in Time (Konami 1991 board) | `cores/kon.bin` | `.kon`, made with ssrpico's [`tools/ssrpack.py`](https://github.com/retropico-dev/retropico-ssriders/blob/main/tools/ssrpack.py) from MAME's `ssriders.zip` (World 4 Players ver EAC: `ssrpack.py ssriders.zip -o ssriders.kon`) or `tmnt2.zip` (US 4 Players ver UAA: `ssrpack.py tmnt2.zip -o tmnt2.kon`); the pack says which game it is |
+| Sunset Riders, Turtles in Time (Konami 1991 board) | `cores/kon.bin` | `.kon`, made with ssrpico's [`tools/ssrpack.py`](https://github.com/retropico-dev/retropico-konami/blob/main/tools/ssrpack.py) from MAME's `ssriders.zip` (World 4 Players ver EAC: `ssrpack.py ssriders.zip -o ssriders.kon`) or `tmnt2.zip` (US 4 Players ver UAA: `ssrpack.py tmnt2.zip -o tmnt2.kon`); the pack says which game it is |
 
 A pack takes 2–8 MB of the `flash:` space; the first launch copies it there, which takes a while for the
 big ones. In game: A = button 1, B = button 2, SELECT = coin, START = start. Toki shows its DIP
