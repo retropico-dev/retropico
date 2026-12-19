@@ -1,10 +1,10 @@
 //
 // ssrpico (Sunset Riders, Konami 1991) arcade core for retropico (RP2350 and Linux only)
 //
-// A standalone arcade core: built as sd:/cores/ssr.bin, written to the arcade bank by the UI when a
-// .ssr game is launched.
+// A standalone arcade core: built as sd:/cores/kon.bin, written to the arcade bank by the UI when a
+// .kon game (Sunset Riders, Turtles in Time) is launched.
 //
-// Games are .ssr packs (external/cores/ssrpico/tools/ssrpack.py: MAME's ssriders.zip, gfx
+// Games are .kon packs (external/cores/ssrpico/tools/ssrpack.py: MAME's ssriders.zip, gfx
 // pre-decoded), read in place from the flash file system like any other rom.
 //
 // Pico (same split as ssrpico's own front-end):
@@ -224,9 +224,6 @@ SSRPico::SSRPico(const Display::Settings &displaySettings) : Core(displaySetting
     s_core = this;
     s_disp_w = displaySettings.displaySize.x;
     s_disp_h = displaySettings.displaySize.y;
-    // 288x224: centred, or its middle 240 columns on a 240 pixel wide display
-    s_out_w = s_disp_w >= SSR_W ? SSR_W : s_disp_w;
-    s_crop = (SSR_W - s_out_w) / 2;
     // 4 output buffers of 256 frames (32 ms queued): the pool stays at 4 KB of the little RAM left
     getAudio()->setup(SSR_AUDIO_RATE, 256);
 }
@@ -311,9 +308,12 @@ bool SSRPico::loadRom(const Io::File &file) {
     const auto pack = reinterpret_cast<const uint8_t *>(file.getPtr());
     const int err = pack ? ssr_load(pack, file.getLength()) : -1;
     if (err) {
-        printf("SSRPico::loadRom: not a valid .ssr pack (error %d): make one with ssrpack.py\r\n", err);
+        printf("SSRPico::loadRom: not a valid .kon pack (error %d): make one with ssrpack.py\r\n", err);
         return false;
     }
+    // 288x224 (Turtles in Time 304x224): centred, or its middle columns on a narrower display
+    s_out_w = s_disp_w >= ssr_width() ? ssr_width() : s_disp_w;
+    s_crop = (ssr_width() - s_out_w) / 2;
     ssr_reset();
     printf("SSRPico: %s '%s', %lu KB\r\n", ssr_header()->name, ssr_header()->title,
            (unsigned long) (file.getLength() >> 10));

@@ -106,7 +106,7 @@ if (PLATFORM_LINUX OR NOT PICO_PLATFORM STREQUAL "rp2040")
     set(RETROPICO_ARCADE ON)
     add_subdirectory(src/cores/cpspico)     # Capcom CPS1 / CPS1.5 (.cps)
     add_subdirectory(src/cores/tokipico)    # Toki, TAD 1989 (.tok)
-    add_subdirectory(src/cores/ssrpico)     # Sunset Riders, Konami 1991 (.ssr)
+    add_subdirectory(src/cores/ssrpico)     # Konami 1991 board: Sunset Riders, Turtles in Time (.kon)
 endif ()
 
 # microboy-bootloader

@@ -33,4 +33,4 @@
 	url = https://github.com/retropico-dev/retropico-toki.git
 [submodule "external/cores/ssrpico"]
 	path = external/cores/ssrpico
-	url = https://github.com/retropico-dev/retropico-ssriders.git
+	url = https://github.com/retropico-dev/retropico-konami.git
