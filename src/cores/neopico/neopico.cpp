@@ -6,13 +6,15 @@
 //
 // Games come from external/cores/neopico/tools/neopack.py (MAME's neogeo.zip + the game set). A
 // game that fits the flash file system is one game.neo, copied there by the UI like any rom and
-// read in place: no PSRAM needed. A bigger one (Metal Slug) is two files:
-//   game.neo  the graphics (~13 MB for Metal Slug): in the flash file system, read in place.
-//   game.nev  program, BIOS, Z80 program and samples (~9 MB): read here from sd:/roms/arcade into
-//             the PSRAM. When it doesn't all fit, the samples are a cache of 2 KB lines in PSRAM,
-//             backed by the file: the first lines are loaded at start, a sample starting to play
-//             (hint from the core) queues its missing lines, read from the SD card at the end of
-//             each frame (a line not there yet plays as silence).
+// read in place: no PSRAM needed. A bigger one (Metal Slug, Metal Slug 2) has two parts, one file:
+//   flash part  the graphics (~13 MB): the UI copies only this part to the flash file system.
+//   game.nev    program, BIOS, Z80 program, samples and the sprites that do not fit the flash,
+//               appended at ext_off (older packs: a separate game.nev): read here from the file on
+//               the SD card (sd:/roms/arcade) into the PSRAM. What doesn't all fit is cached:
+//               - samples: 2 KB lines; a sample starting to play (hint from the core) queues its
+//                 missing lines, read at the end of each frame (a line not there yet is silence);
+//               - sprites: 2 KB pages; at each picture's snapshot the core asks for the pages it
+//                 may draw from, the missing ones are read before core 1 draws (the machine holds).
 //
 // Pico (the core's split mode):
 //   core 0: 68000 + Z80 (neo_run_frame). At line 16 it hands the frame's picture over (VRAM and
@@ -39,6 +41,7 @@ extern "C" {
 #include "st7789.h"
 extern "C" {
 #include "psram.h"
+#include "ff.h"
 }
 #endif
 
@@ -54,6 +57,7 @@ static int s_disp_w, s_disp_h, s_out_w, s_crop;
 static uint8_t *s_nev;                  // game.nev in RAM (PSRAM on the Pico)
 
 // ---- game.nev ----
+static uint32_t s_ext_base;             // game.nev's offset in its file (appended to game.neo: ext_off)
 static std::string nev_path(const std::string &rom) {
     return Core::getRomsPath(Core::Arcade) + "/" + Utility::removeExt(Utility::baseName(rom)) + ".nev";
 }
@@ -133,13 +137,65 @@ static void adpcm_service(uint32_t budget_us) {
         s_slot_line[slot] = NONE;
         const uint32_t off = line * LINE;
         const uint32_t len = s_store_size - off < LINE ? s_store_size - off : LINE;
-        if (s_nev_file->read(s_store_off + off, len, reinterpret_cast<char *>(s_cache + slot * LINE)) != (int32_t) len)
+        if (s_nev_file->read(s_ext_base + s_store_off + off, len, reinterpret_cast<char *>(s_cache + slot * LINE)) != (int32_t) len)
             continue;
         s_slot_line[slot] = line;
         s_line_slot[line] = (uint16_t) slot;
         s_slot_ref[slot] = 1;
         s_loaded++;
     }
+}
+
+// ---- sprites: a cache of 2 KB pages in PSRAM, backed by game.nev on the SD card ----
+#define SPR_CACHE_MAX (2u << 20)
+static uint32_t s_sprx_off, s_spr_pages, s_spr_slots, s_spr_hand, s_spr_frame, s_spr_loads;
+static uint8_t *s_spr_cache;
+static uint16_t *s_spr_slot, *s_spr_page;  // page -> slot, slot -> page (NONE: empty)
+static uint32_t *s_spr_stamp;              // slot: the last picture that asked for it
+
+// core 1 (drawing): page pg, or nullptr (its rows are left out)
+static const uint8_t *in_ram(spr_fetch)(uint32_t pg) {
+    const uint16_t slot = s_spr_slot[pg];
+    return slot == NONE ? nullptr : s_spr_cache + (uint32_t) slot * NEO_SPR_PAGE;
+}
+
+// core 0, at the picture's snapshot (core 1 doesn't draw): the page is read now if missing; a slot
+// asked for by this picture is never given up
+static void spr_need(uint32_t pg) {
+    uint16_t slot = s_spr_slot[pg];
+    if (slot == NONE) {
+        uint32_t tries = 0;
+        while (s_spr_stamp[s_spr_hand] == s_spr_frame && tries++ < s_spr_slots)
+            s_spr_hand = (s_spr_hand + 1) % s_spr_slots;
+        if (tries > s_spr_slots) return;        // the picture needs more than the cache: pop-ins
+        slot = (uint16_t) s_spr_hand;
+        s_spr_hand = (s_spr_hand + 1) % s_spr_slots;
+        if (s_spr_page[slot] != NONE) s_spr_slot[s_spr_page[slot]] = NONE;
+        s_spr_page[slot] = NONE;
+        uint8_t *dst = s_spr_cache + (uint32_t) slot * NEO_SPR_PAGE;
+        if (s_nev_file->read(s_ext_base + s_sprx_off + pg * NEO_SPR_PAGE, NEO_SPR_PAGE,
+                             reinterpret_cast<char *>(dst)) <= 0) return;
+        s_spr_page[slot] = (uint16_t) pg;
+        s_spr_slot[pg] = slot;
+        s_spr_loads++;
+    }
+    s_spr_stamp[slot] = s_spr_frame;
+}
+
+static bool spr_cache_init(uint8_t *mem, uint32_t bytes) {
+    s_spr_cache = mem;
+    s_spr_slots = bytes / NEO_SPR_PAGE;
+    if (s_spr_slots > NONE - 1) s_spr_slots = NONE - 1;
+    s_spr_slot = static_cast<uint16_t *>(malloc(s_spr_pages * 2));
+    s_spr_page = static_cast<uint16_t *>(malloc(s_spr_slots * 2));
+    s_spr_stamp = static_cast<uint32_t *>(calloc(s_spr_slots, 4));
+    if (!s_spr_slot || !s_spr_page || !s_spr_stamp || s_spr_slots < 64) return false;
+    memset(s_spr_slot, 0xff, s_spr_pages * 2);
+    memset(s_spr_page, 0xff, s_spr_slots * 2);
+    s_spr_frame = 1;
+    neo_spr_fetch = spr_fetch;
+    neo_spr_need = spr_need;
+    return true;
 }
 
 // ---- core 1: sound and picture of the frames handed over by core 0 ----
@@ -155,6 +211,7 @@ static void in_ram(split_wait)(int what) {
         while (s_vid_pending) {
             __wfe();
         }
+        s_spr_frame++;          // a new picture: its scan follows (spr_need)
     }
 }
 
@@ -267,7 +324,8 @@ static void in_ram(audio_play)(Audio *audio) {
     s_ar_tail = t + n;
 }
 
-// game.nev into the PSRAM: everything if it fits, else program/BIOS/Z80 + the first sample lines
+// game.nev into the PSRAM: everything if it fits, else program/BIOS/Z80, then the sprite and sample
+// caches (each section that fits stays whole)
 static int load_nev(const neo_pack_t *h, const std::string &path, uint32_t *ext_size) {
     psram_reinit_timing();      // the PSRAM clock follows the (overclocked) system clock
     const size_t psize = __psram_largest_free_block();
@@ -276,20 +334,51 @@ static int load_nev(const neo_pack_t *h, const std::string &path, uint32_t *ext_
     if (!psize) return -1;
     s_nev_file = new Io::File(path);
     if (!s_nev_file->isOpen()) return -2;
+    // FatFs fast seek: a cluster link map, so the streaming's random reads don't walk the FAT chain
+    static DWORD s_clmt[128];
+    auto *fp = static_cast<FIL *>(s_nev_file->getHandler());
+    s_clmt[0] = sizeof(s_clmt) / sizeof(s_clmt[0]);
+    fp->cltbl = s_clmt;
+    if (f_lseek(fp, CREATE_LINKMAP) != FR_OK) {
+        fp->cltbl = nullptr;        // too fragmented for the table: plain seeks
+        printf("NeoPico: %s is fragmented, streaming reads will be slower\r\n", path.c_str());
+    }
     s_store_off = h->sec[NEO_SEC_ADPCM].off & ~NEO_EXT;
     s_store_size = h->sec[NEO_SEC_ADPCM].size;
-    const uint32_t total = s_store_off + s_store_size;
-    if (s_nev_file->getLength() < total) return -3;
+    const uint32_t sprx_size = h->spr_split ? h->sec[NEO_SEC_SPRX].size : 0;
+    s_sprx_off = h->sec[NEO_SEC_SPRX].off & ~NEO_EXT;
+    s_spr_pages = (sprx_size + NEO_SPR_PAGE - 1) / NEO_SPR_PAGE;
+    const uint32_t samples_end = s_store_off + s_store_size;
+    const uint32_t total = sprx_size ? s_sprx_off + sprx_size : samples_end;
+    if (s_nev_file->getLength() < s_ext_base + total) return -3;
     s_nev = static_cast<uint8_t *>(__psram_malloc(psize));
     if (!s_nev) return -1;
     if (total <= psize) {           // all in PSRAM: no streaming
-        if (!read_file(*s_nev_file, 0, s_nev, total)) return -4;
+        if (!read_file(*s_nev_file, s_ext_base, s_nev, total)) return -4;
         delete s_nev_file;
         s_nev_file = nullptr;
         *ext_size = total;
         return 0;
     }
-    const uint32_t cache_off = (s_store_off + LINE - 1) & ~(uint32_t) (LINE - 1);
+    const uint32_t spr_cache = sprx_size < SPR_CACHE_MAX ? (s_spr_pages * NEO_SPR_PAGE) : SPR_CACHE_MAX;
+    if (samples_end + LINE + spr_cache <= psize) {
+        // samples whole, then the sprite cache (the rest of the PSRAM)
+        if (!read_file(*s_nev_file, s_ext_base, s_nev, samples_end)) return -4;
+        const uint32_t c = (samples_end + LINE - 1) & ~(uint32_t) (LINE - 1);
+        if (!spr_cache_init(s_nev + c, (uint32_t) psize - c)) return -1;
+        *ext_size = samples_end;
+        printf("NeoPico: sprites %lu KB streamed through a %lu KB cache\r\n",
+               (unsigned long) (sprx_size >> 10), (unsigned long) ((psize - c) >> 10));
+        return 0;
+    }
+    // program, BIOS, Z80; the sprite cache (if any); the samples' cache in the rest
+    uint32_t cache_off = (s_store_off + LINE - 1) & ~(uint32_t) (LINE - 1);
+    if (sprx_size) {
+        if (cache_off + spr_cache + 16 * LINE > psize || !spr_cache_init(s_nev + cache_off, spr_cache)) return -1;
+        cache_off += spr_cache;
+        printf("NeoPico: sprites %lu KB streamed through a %lu KB cache\r\n",
+               (unsigned long) (sprx_size >> 10), (unsigned long) (spr_cache >> 10));
+    }
     if (cache_off + 16 * LINE > psize) return -1;
     s_cache = s_nev + cache_off;
     s_nslots = (uint32_t) ((psize - cache_off) / LINE);
@@ -301,9 +390,9 @@ static int load_nev(const neo_pack_t *h, const std::string &path, uint32_t *ext_
     s_queued = static_cast<uint8_t *>(calloc(s_nlines, 1));
     if (!s_line_slot || !s_slot_line || !s_slot_ref || !s_queued) return -1;
     // program, BIOS, Z80, then the first lines of samples (most of them: they are in first-use order)
-    if (!read_file(*s_nev_file, 0, s_nev, s_store_off)) return -4;
+    if (!read_file(*s_nev_file, s_ext_base, s_nev, s_store_off)) return -4;
     const uint32_t pre = s_nslots * LINE < s_store_size ? s_nslots * LINE : s_store_size;
-    if (!read_file(*s_nev_file, s_store_off, s_cache, pre)) return -4;
+    if (!read_file(*s_nev_file, s_ext_base + s_store_off, s_cache, pre)) return -4;
     for (uint32_t l = 0; l < s_nlines; l++) s_line_slot[l] = l < s_nslots ? (uint16_t) l : (uint16_t) NONE;
     for (uint32_t s = 0; s < s_nslots; s++) s_slot_line[s] = s < s_nlines ? (uint16_t) s : (uint16_t) NONE;
     s_hand = 0;
@@ -331,10 +420,12 @@ static void on_audio(const int16_t *lr, int frames) {
 static int load_nev(const neo_pack_t *h, const std::string &path, uint32_t *ext_size) {
     const Io::File f(path);
     if (!f.isOpen()) return -2;
-    const uint32_t total = (h->sec[NEO_SEC_ADPCM].off & ~NEO_EXT) + h->sec[NEO_SEC_ADPCM].size;
-    if (f.getLength() < total) return -3;
+    uint32_t total = (h->sec[NEO_SEC_ADPCM].off & ~NEO_EXT) + h->sec[NEO_SEC_ADPCM].size;
+    if (h->spr_split && h->sec[NEO_SEC_SPRX].size)
+        total = (h->sec[NEO_SEC_SPRX].off & ~NEO_EXT) + h->sec[NEO_SEC_SPRX].size;
+    if (f.getLength() < s_ext_base + total) return -3;
     s_nev = static_cast<uint8_t *>(malloc(total));
-    if (!s_nev || !read_file(f, 0, s_nev, total)) return -4;
+    if (!s_nev || !read_file(f, s_ext_base, s_nev, total)) return -4;
     *ext_size = total;
     return 0;
 }
@@ -409,7 +500,10 @@ bool NeoPico::loadRom(const Io::File &file) {
     uint32_t ext_size = 0;
     int err = 0;
     if (split) {
-        const std::string nev = nev_path(m_romName);
+        // game.nev: appended to the pack on the SD card (only the flash part was copied), or beside it
+        s_ext_base = h->ext_off;
+        const std::string nev = h->ext_off ? getRomsPath(Arcade) + "/" + Utility::baseName(m_romName)
+                                           : nev_path(m_romName);
         err = load_nev(h, nev, &ext_size);
         if (err) {
             printf("NeoPico::loadRom: could not load %s (error %d)%s\r\n", nev.c_str(), err,

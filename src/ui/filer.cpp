@@ -139,12 +139,27 @@ void Filer::load() {
     refresh();
 }
 
+// The part of a rom that goes to flash: all of it, except a big Neo Geo pack (.neo with its .nev
+// part appended at ext_off): only its first ext_off bytes, the core reads the rest from the sd card.
+static uint32_t flashLength(const std::string &sdPath) {
+    const Io::File f(sdPath);
+    const uint32_t size = f.getLength();
+    uint8_t hdr[8 + 4 + 16 + 96 + 80 + 16];         // neo_pack_t up to ext_off (neopico core/neo.h)
+    if (size > sizeof(hdr) && f.read(0, sizeof(hdr), (char *) hdr) == (int32_t) sizeof(hdr)
+        && memcmp(hdr, "NEOPAK1", 8) == 0) {
+        uint32_t ext_off;
+        memcpy(&ext_off, hdr + sizeof(hdr) - 4, 4);
+        if (ext_off && ext_off < size) return ext_off;
+    }
+    return size;
+}
+
 // same size and same first / last 4 KB: the rom in flash is the one on the sd card. The flash copy
 // is memory mapped (the copy is contiguous), so only the sd card side is read.
 static bool isSameFile(const std::string &sdPath, const std::string &flashPath) {
     const Io::File src(sdPath);
     const Io::File dst(flashPath);
-    const uint32_t size = src.getLength();
+    const uint32_t size = flashLength(sdPath);
     if (!src.isOpen() || !dst.isOpen() || !dst.getPtr() || size == 0 || dst.getLength() != size) return false;
     static char buf[4096];
     const uint32_t chunk = size < sizeof(buf) ? size : sizeof(buf);
@@ -238,7 +253,8 @@ bool Filer::onInput(const uint16_t &buttons) {
             Ui::getInstance()->getOverlay()->getInfoBox()->show(msg, 0, p_platform);
         };
         const auto copyRom = [&] {
-            return zipped ? zipExtract(path, zip, flashPath, onProgress) : Io::copy(path, flashPath, onProgress);
+            return zipped ? zipExtract(path, zip, flashPath, onProgress)
+                          : Io::copy(path, flashPath, onProgress, m_core == Core::Type::Arcade ? flashLength(path) : 0);
         };
         auto success = inFlash || copyRom();
 
