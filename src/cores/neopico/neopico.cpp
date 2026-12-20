@@ -158,7 +158,12 @@ static void in_ram(split_wait)(int what) {
     }
 }
 
+// the sound goes to core 1, unless it is still drawing: then core 0 synthesizes it right away
 static void in_ram(split_go)(int what) {
+    if (what == NEO_SPLIT_SOUND && s_vid_pending) {
+        neo_output_sound();
+        return;
+    }
     __dmb();
     if (what == NEO_SPLIT_SOUND) s_snd_pending = 1;
     else s_vid_pending = 1;
@@ -421,6 +426,7 @@ bool NeoPico::loadRom(const Io::File &file) {
     }
     s_out_w = s_disp_w >= NEO_W ? NEO_W : s_disp_w;
     s_crop = (NEO_W - s_out_w) / 2;
+    neo_set_clip(s_crop, s_out_w);     // only the columns shown are drawn
     neo_reset();
     printf("NeoPico: %s '%s'\r\n", h->name, h->title);
     if (resumeState()) load_state(m_savePath);
