@@ -123,6 +123,12 @@ bios/ngp.bin        Neo Geo Pocket Color BIOS
 bios/lynxboot.img   Lynx boot ROM (512 bytes)
 ```
 
+Console roms can also be zipped (`.zip`, deflate or stored, as made by any zip tool). The UI unzips
+the rom straight into the flash while copying it (a 32 KB window in RAM, only during the copy), so
+loading takes about as long as with the plain rom: the flash writes are the slow part. A zip holding
+several files uses its biggest one (zips often carry a readme too). The rom keeps its own name in
+flash, so its saves are the same as the unzipped rom's. Arcade packs are never zipped.
+
 ### Arcade
 
 Arcade games go in `roms/arcade`. Each one needs its core in `cores/`, named after the game file's

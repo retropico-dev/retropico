@@ -6,6 +6,8 @@
 #include "filer.h"
 #include "retropico_colors.h"
 #include "../bootloader/bootloader.h"
+#include "zip.h"
+#include <strings.h>
 
 #include <functional>
 
@@ -194,11 +196,25 @@ bool Filer::onInput(const uint16_t &buttons) {
             }
         }
 
+        // zipped roms (console systems; arcade packs are never zipped): the rom inside goes to flash
+        // decompressed, under its own name (which also names its saves)
+        ZipEntry zip;
+        const bool zipped = m_core != Core::Type::Arcade && name.size() > 4
+                            && strcasecmp(name.c_str() + name.size() - 4, ".zip") == 0;
+        if (zipped && !zipFind(path, &zip)) {
+            printf("Filer: %s: no rom found in the zip (or zip64 / encrypted / unsupported method)\r\n", path.c_str());
+            Ui::getInstance()->getOverlay()->getInfoBox()->show("Unsupported zip file", 3000, p_platform);
+            return true;
+        }
+        const std::string romName = zipped ? zip.name : name;
+        const std::string flashPath = "flash:/rom/" + romName;
+
         // the same rom already in flash (relaunching a game): no copy. Big roms (CPS1 packs are up
         // to 8 MB) take long to write, and every write wears the flash.
         bool inFlash = false;
         const auto list = Io::getList("flash:/rom/");
-        if (list.size() == 1 && list[0].name == name) inFlash = isSameFile(path, "flash:/rom/" + name);
+        if (list.size() == 1 && list[0].name == romName)
+            inFlash = zipped ? zipSameAsFile(zip, flashPath) : isSameFile(path, flashPath);
 
         // remove old rom
         for (auto &f: list) {
@@ -209,7 +225,7 @@ bool Filer::onInput(const uint16_t &buttons) {
 
         // copy new rom
         if (inFlash) printf("Filer: %s is already in flash\r\n", path.c_str());
-        else printf("Filer: copying %s to flash:/rom/%s\r\n", path.c_str(), name.c_str());
+        else printf("Filer: %s %s to %s\r\n", zipped ? "unzipping" : "copying", path.c_str(), flashPath.c_str());
         const std::string loading = newGame ? "New game... " : "Loading... ";
         Ui::getInstance()->getOverlay()->getInfoBox()->show(loading, 0, p_platform);
         // redraw on every percent change: the percentage moves by 4 KB / rom size per step, so
@@ -221,7 +237,10 @@ bool Filer::onInput(const uint16_t &buttons) {
             const std::string msg = loading + std::to_string(progress) + "%";
             Ui::getInstance()->getOverlay()->getInfoBox()->show(msg, 0, p_platform);
         };
-        auto success = inFlash || Io::copy(path, "flash:/rom/" + name, onProgress);
+        const auto copyRom = [&] {
+            return zipped ? zipExtract(path, zip, flashPath, onProgress) : Io::copy(path, flashPath, onProgress);
+        };
+        auto success = inFlash || copyRom();
 
         // TODO: fix flash corruption / f_expand / bad code ?
         if (!success) {
@@ -230,7 +249,7 @@ bool Filer::onInput(const uint16_t &buttons) {
             Io::format(Io::Device::Flash);
             Io::create("flash:/rom/");
             lastProgress = -1;
-            success = Io::copy(path, "flash:/rom/" + name, onProgress);
+            success = copyRom();
         }
 
         if (success) {
