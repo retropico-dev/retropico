@@ -107,6 +107,7 @@ if (PLATFORM_LINUX OR NOT PICO_PLATFORM STREQUAL "rp2040")
     add_subdirectory(src/cores/cpspico)     # Capcom CPS1 / CPS1.5 (.cps)
     add_subdirectory(src/cores/tokipico)    # Toki, TAD 1989 (.tok)
     add_subdirectory(src/cores/konpico)     # Konami: Sunset Riders, Turtles in Time, Parodius (.kon)
+    add_subdirectory(src/cores/neopico)     # SNK Neo Geo AES (.neo + .nev, PSRAM)
 endif ()
 
 # microboy-bootloader

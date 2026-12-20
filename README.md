@@ -38,6 +38,7 @@ Each system is its own emulator, written for the RP2040 / RP2350 and kept in its
 | Arcade: Capcom CPS1 / CPS1.5 | [cpspico](https://github.com/retropico-dev/retropico-cps1) | | ✓ | standalone core, `.cps` packs, see [Arcade](#arcade) |
 | Arcade: Toki (TAD 1989) | [tokipico](https://github.com/retropico-dev/retropico-toki) | | ✓ | standalone core, `.tok` pack, see [Arcade](#arcade) |
 | Arcade: Sunset Riders, Turtles in Time (Konami 1991), Parodius Da! (Konami 1990) | [konpico](https://github.com/retropico-dev/retropico-konami) | | ✓ | standalone core `kon.bin`, `.kon` packs, see [Arcade](#arcade), Sunset Riders at full speed (59.2 fps) |
+| Neo Geo (AES) | [neopico](https://github.com/retropico-dev/retropico-neogeo) | | ✓ | standalone core `neo.bin`, `.neo` packs; games over ~13 MB (Metal Slug) also need 8 MB of PSRAM, see [Arcade](#arcade) |
 
 Each core's README lists what is emulated, the supported mappers / chips and the expected speed.
 
@@ -139,11 +140,16 @@ missing or wrong core is reported by the UI, and nothing is written to the flash
 |---|---|---|
 | Capcom CPS1 / CPS1.5 | `cores/cps.bin` | `.cps`, made on a PC from MAME zips with cpspico's [`tools/cps1pack.py`](https://github.com/retropico-dev/retropico-cps1/blob/main/tools/cps1pack.py) (`cps1pack.py ffight.zip -o ffight.cps`; QSound games also need `qsound.zip`) |
 | Toki | `cores/tok.bin` | `.tok`, from MAME's `toki.zip` with tokipico's [`tools/tokipack.py`](https://github.com/retropico-dev/retropico-toki/blob/main/tools/tokipack.py) (`tokipack.py toki.zip -o toki.tok`) |
+| Neo Geo | `cores/neo.bin` | `.neo` (+ `.nev`), from MAME's `neogeo.zip` (AES BIOS) and the game zip with neopico's [`tools/neopack.py`](https://github.com/retropico-dev/retropico-neogeo/blob/main/tools/neopack.py) (`neopack.py neogeo.zip mslug.zip -o mslug.neo`). A game that fits `flash:` is one `.neo`. A bigger one (Metal Slug: 13 + 9 MB) also gets a `.nev` (program and samples): put both in `roms/arcade`. The `.nev` is loaded into PSRAM at each launch, and the samples that don't fit are streamed from the SD card. The `.nev` doesn't appear in the list |
 | Sunset Riders, Turtles in Time, Parodius Da! (Konami) | `cores/kon.bin` | `.kon`, made with konpico's [`tools/konpack.py`](https://github.com/retropico-dev/retropico-konami/blob/main/tools/konpack.py) from MAME's `ssriders.zip` (World 4 Players ver EAC: `konpack.py ssriders.zip -o ssriders.kon`) `tmnt2.zip` (US 4 Players ver UAA: `konpack.py tmnt2.zip -o tmnt2.kon`) or `parodius.zip` (World, set 1: `konpack.py parodius.zip -o parodius.kon`); the pack says which game it is |
 
 A pack takes 2–8 MB of the `flash:` space; the first launch copies it there, which takes a while for the
 big ones. In game: A = button 1, B = button 2, SELECT = coin, START = start. Toki shows its DIP
-switch screen at power-on: press START.
+switch screen at power-on: press START. Neo Geo: A = A, B = B, SELECT = C, START = start.
+
+PSRAM (Neo Geo `.nev` games, RP2350 only): 8 MB on QMI CS1. Its chip select is `RETROPICO_PSRAM_CS`
+(default GP0; GP8, GP19 or GP47 also work); a board with `PICO_PSRAM` (e.g. Pimoroni Pico Plus 2)
+uses libpico2d's `PICO_PSRAM_CS` (default GP47) instead.
 
 ## Controls
 

@@ -2,6 +2,7 @@
 // Rom list of one directory: compact (one name buffer + an offset per file) and sorted
 //
 
+#include <strings.h>
 #include <algorithm>
 #include <cstring>
 #include "io.h"
@@ -77,6 +78,9 @@ void RomList::load(const std::string &path) {
         if (file.name.empty() || file.name[0] == '.') return;
         // No-Intro BIOS dumps ("[BIOS] SNK NeoGeo Pocket Color ...") are not games
         if (file.name.compare(0, 6, "[BIOS]") == 0) return;
+        // Neo Geo: game.nev is game.neo's companion (program and samples, loaded by the core)
+        const size_t n = file.name.size();
+        if (n > 4 && strcasecmp(file.name.c_str() + n - 4, ".nev") == 0) return;
         add(file.name.c_str());
     });
     // drop the growth slack: the lists of all systems stay in memory

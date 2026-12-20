@@ -49,6 +49,9 @@
 #elif MB_KONPICO
 #include "konpico.h"
 #define MBCore KonPico
+#elif MB_NEOPICO
+#include "neopico.h"
+#define MBCore NeoPico
 #endif
 
 #endif //RETROPICO_MAIN_H

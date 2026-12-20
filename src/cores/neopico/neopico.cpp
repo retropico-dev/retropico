@@ -1,0 +1,509 @@
+//
+// neopico (SNK Neo Geo AES) arcade core for retropico (RP2350 and Linux only)
+//
+// A standalone arcade core: built as sd:/cores/neo.bin, written to the arcade bank by the UI when a
+// .neo game is launched.
+//
+// Games come from external/cores/neopico/tools/neopack.py (MAME's neogeo.zip + the game set). A
+// game that fits the flash file system is one game.neo, copied there by the UI like any rom and
+// read in place: no PSRAM needed. A bigger one (Metal Slug) is two files:
+//   game.neo  the graphics (~13 MB for Metal Slug): in the flash file system, read in place.
+//   game.nev  program, BIOS, Z80 program and samples (~9 MB): read here from sd:/roms/arcade into
+//             the PSRAM. When it doesn't all fit, the samples are a cache of 2 KB lines in PSRAM,
+//             backed by the file: the first lines are loaded at start, a sample starting to play
+//             (hint from the core) queues its missing lines, read from the SD card at the end of
+//             each frame (a line not there yet plays as silence).
+//
+// Pico (the core's split mode):
+//   core 0: 68000 + Z80 (neo_run_frame). At line 16 it hands the frame's picture over (VRAM and
+//           palette snapshot), at the end the frame's YM2610 writes.
+//   core 1: synthesizes the handed-over sound first (it must not run dry), then renders the
+//           snapshot line by line (320 pixels: the middle 240 on a 240 wide display) and streams
+//           them to the LCD (direct draw, no frame buffer).
+//   The samples go back to core 0 through a ring, for the audio output (32 kHz).
+// Linux: lines are drawn inline and flipped at the end of the frame; sound is synthesized inline.
+//
+
+#include "platform.h"
+#include "neopico.h"
+#include "retropico_osd.h"
+#include "retropico_save.h"
+
+extern "C" {
+#include "neo.h"
+}
+
+#ifdef PICO_BUILD
+#include "pico/multicore.h"
+#include "hardware/sync.h"
+#include "st7789.h"
+extern "C" {
+#include "psram.h"
+}
+#endif
+
+using namespace retropico;
+using namespace p2d;
+
+#define NEO_RATE 32000
+#define NEO_AUDIO_MAX_FRAMES 1024       // per emulated frame (~540)
+
+static NeoPico *s_core;
+static SaveWatch s_save_watch;
+static int s_disp_w, s_disp_h, s_out_w, s_crop;
+static uint8_t *s_nev;                  // game.nev in RAM (PSRAM on the Pico)
+
+// ---- game.nev ----
+static std::string nev_path(const std::string &rom) {
+    return Core::getRomsPath(Core::Arcade) + "/" + Utility::removeExt(Utility::baseName(rom)) + ".nev";
+}
+
+static bool read_file(const Io::File &f, uint32_t off, uint8_t *dst, uint32_t len) {
+    while (len) {
+        const uint32_t n = len > 32768 ? 32768 : len;
+        if (f.read(off, n, reinterpret_cast<char *>(dst)) != (int32_t) n) return false;
+        off += n;
+        dst += n;
+        len -= n;
+    }
+    return true;
+}
+
+#ifndef PICO_BUILD
+static int16_t s_audio[NEO_AUDIO_MAX_FRAMES * 2];
+static int s_audio_frames;
+#endif
+
+#ifdef PICO_BUILD
+// ---- samples: a cache of 2 KB lines in PSRAM, backed by game.nev on the SD card ----
+#define LINE 2048
+#define NONE 0xffff
+#define QUEUE 1024
+static Io::File *s_nev_file;
+static uint32_t s_store_off, s_store_size;  // samples in game.nev
+static uint8_t *s_cache;
+static uint32_t s_nlines, s_nslots, s_hand;
+static uint16_t *s_line_slot, *s_slot_line;
+static uint8_t *s_slot_ref, *s_queued;
+static uint16_t s_queue[QUEUE];
+static uint32_t s_q_head, s_q_tail;         // core 0 only
+static uint32_t s_misses, s_loaded;
+
+// core 1 (sound synthesis): block b of the samples, or nullptr if its line isn't loaded
+static const uint8_t *in_ram(adpcm_fetch)(uint32_t b) {
+    const uint32_t line = b >> 3;
+    const uint16_t slot = line < s_nlines ? s_line_slot[line] : (uint16_t) NONE;
+    if (slot == NONE) {
+        s_misses++;
+        return nullptr;
+    }
+    s_slot_ref[slot] = 1;
+    return s_cache + slot * LINE + (b & 7) * 256;
+}
+
+// core 0 (a sample starts): queue its missing lines, in play order
+static void in_ram(adpcm_hint)(uint32_t start, uint32_t end) {
+    uint32_t n;
+    const uint16_t *map = neo_adpcm_map(&n);
+    uint32_t last = ~0u;
+    for (uint32_t b = start >> 8; b <= end >> 8 && b < n; b++) {
+        const uint32_t line = map[b] >> 3;
+        if (line == last) continue;
+        last = line;
+        if (s_line_slot[line] != NONE || s_queued[line] || s_q_head - s_q_tail >= QUEUE) continue;
+        s_queued[line] = 1;
+        s_queue[s_q_head++ % QUEUE] = (uint16_t) line;
+    }
+}
+
+// core 0, while core 1 doesn't synthesize: read queued lines, for up to budget_us
+static void adpcm_service(uint32_t budget_us) {
+    const uint32_t t0 = time_us_32();
+    while (s_q_tail != s_q_head && time_us_32() - t0 < budget_us) {
+        const uint16_t line = s_queue[s_q_tail++ % QUEUE];
+        s_queued[line] = 0;
+        if (s_line_slot[line] != NONE) continue;
+        while (s_slot_ref[s_hand]) {            // clock: lines played lately get a second chance
+            s_slot_ref[s_hand] = 0;
+            s_hand = (s_hand + 1) % s_nslots;
+        }
+        const uint32_t slot = s_hand;
+        s_hand = (s_hand + 1) % s_nslots;
+        if (s_slot_line[slot] != NONE) s_line_slot[s_slot_line[slot]] = NONE;
+        s_slot_line[slot] = NONE;
+        const uint32_t off = line * LINE;
+        const uint32_t len = s_store_size - off < LINE ? s_store_size - off : LINE;
+        if (s_nev_file->read(s_store_off + off, len, reinterpret_cast<char *>(s_cache + slot * LINE)) != (int32_t) len)
+            continue;
+        s_slot_line[slot] = line;
+        s_line_slot[line] = (uint16_t) slot;
+        s_slot_ref[slot] = 1;
+        s_loaded++;
+    }
+}
+
+// ---- core 1: sound and picture of the frames handed over by core 0 ----
+static volatile uint8_t s_snd_pending, s_vid_pending;
+static volatile bool s_core1_run;
+static uint16_t __attribute__((aligned(4))) s_lcd_line[2][NEO_W];
+
+static void in_ram(split_wait)(int what) {
+    if (what == NEO_SPLIT_SOUND) {
+        while (s_snd_pending) __wfe();
+        if (s_nev_file) adpcm_service(3000);     // core 1 isn't synthesizing: lines may move
+    } else {
+        while (s_vid_pending) {
+            __wfe();
+        }
+    }
+}
+
+static void in_ram(split_go)(int what) {
+    __dmb();
+    if (what == NEO_SPLIT_SOUND) s_snd_pending = 1;
+    else s_vid_pending = 1;
+    __sev();
+}
+
+static void in_ram(core1_sound)() {
+    if (!s_snd_pending) return;
+    neo_output_sound();
+    __dmb();
+    s_snd_pending = 0;
+    __sev();
+}
+
+// a line waiting for the LCD DMA: synthesize sound meanwhile (core 1 only)
+static void in_ram(lcd_idle)() {
+    if (get_core_num() == 1) core1_sound();
+}
+
+static void in_ram(core1_main)() {
+    int buf = 0;
+    Display *display = s_core->getDisplay();
+    while (s_core1_run) {
+        core1_sound();
+        if (!s_vid_pending) {
+            __wfe();
+            continue;
+        }
+        display->flush();
+        display->setDisplayBounds((int16_t) ((s_disp_w - s_out_w) / 2), (int16_t) ((s_disp_h - NEO_H) / 2),
+                                  (int16_t) s_out_w, (int16_t) NEO_H);
+        for (int y = 0; y < NEO_H; y++) {
+            core1_sound();
+            uint16_t *d = s_lcd_line[buf];      // the other one may still be on the wire
+            buf ^= 1;
+            neo_output_line(y, d);
+            d += s_crop;
+            Osd::line(d, y, s_out_w);
+            display->put(d, (uint32_t) s_out_w);
+        }
+        __dmb();
+        s_vid_pending = 0;
+        __sev();
+    }
+    display->flush();
+    s_core1_run = true;     // acknowledge the stop
+    while (true) __wfe();
+}
+
+static void core1_stop() {
+    if (!s_core1_run) return;
+    while (s_snd_pending || s_vid_pending) tight_loop_contents();
+    s_core1_run = false;
+    __sev();
+    while (!s_core1_run) tight_loop_contents();
+    multicore_reset_core1();
+    s_core1_run = false;
+}
+
+// flash writes (saves, config, "flash:" files) stop XIP: core 1 is stopped around them
+static bool s_core1_paused;
+
+static void core1_flash_pause() {
+    s_core1_paused = s_core1_run;
+    core1_stop();
+}
+
+static void core1_flash_resume() {
+    if (!s_core1_paused) return;
+    s_core1_paused = false;
+    s_core1_run = true;
+    multicore_reset_core1();
+    multicore_launch_core1(core1_main);
+}
+
+// synthesized samples (core 1) -> audio output (core 0)
+#define AUDIO_RING 2048                 // stereo frames, power of two
+static int16_t s_audio_ring[AUDIO_RING * 2];
+static volatile uint32_t s_ar_head, s_ar_tail;
+
+static void in_ram(on_audio)(const int16_t *lr, int frames) {
+    const uint32_t h = s_ar_head;
+    const uint32_t room = AUDIO_RING - (h - s_ar_tail);
+    if ((uint32_t) frames > room) frames = (int) room;
+    auto *dst = reinterpret_cast<uint32_t *>(s_audio_ring);
+    const auto *src = reinterpret_cast<const uint32_t *>(lr);
+    for (int i = 0; i < frames; i++) dst[(h + (uint32_t) i) & (AUDIO_RING - 1)] = src[i];
+    __dmb();
+    s_ar_head = h + (uint32_t) frames;
+}
+
+static void in_ram(audio_play)(Audio *audio) {
+    const uint32_t t = s_ar_tail;
+    const uint32_t n = s_ar_head - t;
+    if (!n) return;
+    const uint32_t start = t & (AUDIO_RING - 1);
+    const uint32_t first = n < AUDIO_RING - start ? n : AUDIO_RING - start;
+    audio->play(&s_audio_ring[start * 2], (int) first);
+    if (n > first) audio->play(s_audio_ring, (int) (n - first));
+    __dmb();
+    s_ar_tail = t + n;
+}
+
+// game.nev into the PSRAM: everything if it fits, else program/BIOS/Z80 + the first sample lines
+static int load_nev(const neo_pack_t *h, const std::string &path, uint32_t *ext_size) {
+    psram_reinit_timing();      // the PSRAM clock follows the (overclocked) system clock
+    const size_t psize = __psram_largest_free_block();
+    printf("NeoPico: PSRAM %lu KB (largest block %lu KB)\r\n", (unsigned long) (__psram_size >> 10),
+           (unsigned long) (psize >> 10));
+    if (!psize) return -1;
+    s_nev_file = new Io::File(path);
+    if (!s_nev_file->isOpen()) return -2;
+    s_store_off = h->sec[NEO_SEC_ADPCM].off & ~NEO_EXT;
+    s_store_size = h->sec[NEO_SEC_ADPCM].size;
+    const uint32_t total = s_store_off + s_store_size;
+    if (s_nev_file->getLength() < total) return -3;
+    s_nev = static_cast<uint8_t *>(__psram_malloc(psize));
+    if (!s_nev) return -1;
+    if (total <= psize) {           // all in PSRAM: no streaming
+        if (!read_file(*s_nev_file, 0, s_nev, total)) return -4;
+        delete s_nev_file;
+        s_nev_file = nullptr;
+        *ext_size = total;
+        return 0;
+    }
+    const uint32_t cache_off = (s_store_off + LINE - 1) & ~(uint32_t) (LINE - 1);
+    if (cache_off + 16 * LINE > psize) return -1;
+    s_cache = s_nev + cache_off;
+    s_nslots = (uint32_t) ((psize - cache_off) / LINE);
+    s_nlines = (s_store_size + LINE - 1) / LINE;
+    if (s_nslots > NONE - 1) s_nslots = NONE - 1;
+    s_line_slot = static_cast<uint16_t *>(malloc(s_nlines * 2));
+    s_slot_line = static_cast<uint16_t *>(malloc(s_nslots * 2));
+    s_slot_ref = static_cast<uint8_t *>(calloc(s_nslots, 1));
+    s_queued = static_cast<uint8_t *>(calloc(s_nlines, 1));
+    if (!s_line_slot || !s_slot_line || !s_slot_ref || !s_queued) return -1;
+    // program, BIOS, Z80, then the first lines of samples (most of them: they are in first-use order)
+    if (!read_file(*s_nev_file, 0, s_nev, s_store_off)) return -4;
+    const uint32_t pre = s_nslots * LINE < s_store_size ? s_nslots * LINE : s_store_size;
+    if (!read_file(*s_nev_file, s_store_off, s_cache, pre)) return -4;
+    for (uint32_t l = 0; l < s_nlines; l++) s_line_slot[l] = l < s_nslots ? (uint16_t) l : (uint16_t) NONE;
+    for (uint32_t s = 0; s < s_nslots; s++) s_slot_line[s] = s < s_nlines ? (uint16_t) s : (uint16_t) NONE;
+    s_hand = 0;
+    s_q_head = s_q_tail = 0;
+    neo_adpcm_fetch = adpcm_fetch;
+    neo_adpcm_hint = adpcm_hint;
+    *ext_size = s_store_off;
+    printf("NeoPico: samples %lu KB, %lu KB cached in PSRAM, the rest streamed\r\n",
+           (unsigned long) (s_store_size >> 10), (unsigned long) (pre >> 10));
+    return 0;
+}
+#else
+static void on_line(int y, const uint16_t *px) {
+    s_core->getDisplay()->setCursor((int16_t) ((s_disp_w - s_out_w) / 2), (int16_t) ((s_disp_h - NEO_H) / 2 + y));
+    s_core->getDisplay()->put(px + s_crop, (uint32_t) s_out_w);
+}
+
+static void on_audio(const int16_t *lr, int frames) {
+    if (s_audio_frames + frames > NEO_AUDIO_MAX_FRAMES) frames = NEO_AUDIO_MAX_FRAMES - s_audio_frames;
+    if (frames <= 0) return;
+    memcpy(&s_audio[s_audio_frames * 2], lr, (size_t) frames * 4);
+    s_audio_frames += frames;
+}
+
+static int load_nev(const neo_pack_t *h, const std::string &path, uint32_t *ext_size) {
+    const Io::File f(path);
+    if (!f.isOpen()) return -2;
+    const uint32_t total = (h->sec[NEO_SEC_ADPCM].off & ~NEO_EXT) + h->sec[NEO_SEC_ADPCM].size;
+    if (f.getLength() < total) return -3;
+    s_nev = static_cast<uint8_t *>(malloc(total));
+    if (!s_nev || !read_file(f, 0, s_nev, total)) return -4;
+    *ext_size = total;
+    return 0;
+}
+#endif
+
+NeoPico::NeoPico(const Display::Settings &displaySettings) : Core(displaySettings, Arcade) {
+    s_core = this;
+    s_disp_w = displaySettings.displaySize.x;
+    s_disp_h = displaySettings.displaySize.y;
+    getAudio()->setup(NEO_RATE, 256);
+}
+
+// ---- save states: streamed block by block from/to the file ----
+struct StateFile {
+    const Io::File *file;
+    uint32_t offset;
+};
+
+static int state_write(void *ctx, const void *data, uint32_t len) {
+    auto *s = static_cast<StateFile *>(ctx);
+    if (s->file->write(s->offset, len, static_cast<const char *>(data)) != (int32_t) len) return -1;
+    s->offset += len;
+    return 0;
+}
+
+static int state_read(void *ctx, void *data, uint32_t len) {
+    auto *s = static_cast<StateFile *>(ctx);
+    if (s->file->read(s->offset, len, static_cast<char *>(data)) != (int32_t) len) return -1;
+    s->offset += len;
+    return 0;
+}
+
+static void save_state(const std::string &path) {
+    const Io::File file(path, Io::File::OpenMode::Write);
+    if (!file.isOpen()) {
+        printf("NeoPico: could not open %s for writing\r\n", path.c_str());
+        return;
+    }
+    StateFile s{&file, 0};
+    const int ret = neo_state_save(state_write, &s);
+    printf("NeoPico: %s %s (%lu bytes)\r\n", ret ? "could not save state" : "state saved to",
+           path.c_str(), (unsigned long) s.offset);
+}
+
+static void load_state(const std::string &path) {
+    const Io::File file(path);
+    if (!file.isOpen()) return;
+    StateFile s{&file, 0};
+    const int ret = neo_state_load(state_read, &s);
+    printf("NeoPico: %s %s\r\n", ret == 0 ? "state loaded from" : "ignoring state (other game/version):",
+           path.c_str());
+    if (ret) neo_reset();
+}
+
+bool NeoPico::loadRom(const Io::File &file) {
+    printf("NeoPico::loadRom: %s\r\n", file.getName().c_str());
+    m_romName = file.getName();
+    m_sramPath = getSavesPath(Arcade) + "/" + Utility::removeExt(Utility::baseName(m_romName)) + ".srm";
+    m_savePath = Utility::replace(m_sramPath, ".srm", ".sav");
+
+    const auto pack = reinterpret_cast<const uint8_t *>(file.getPtr());
+    const auto *h = reinterpret_cast<const neo_pack_t *>(pack);
+    if (!pack || file.getLength() < sizeof(neo_pack_t) || memcmp(h->magic, "NEOPAK1", 8) != 0) {
+        printf("NeoPico::loadRom: not a .neo pack: make one with neopack.py\r\n");
+        return false;
+    }
+    getDisplay()->clear();
+    getDisplay()->flip();
+    // a game too big for the flash comes with game.nev (PSRAM); a small one is all in game.neo
+    bool split = false;
+    for (const auto &sec: h->sec) split |= (sec.off & NEO_EXT) != 0;
+    uint32_t ext_size = 0;
+    int err = 0;
+    if (split) {
+        const std::string nev = nev_path(m_romName);
+        err = load_nev(h, nev, &ext_size);
+        if (err) {
+            printf("NeoPico::loadRom: could not load %s (error %d)%s\r\n", nev.c_str(), err,
+                   err == -1 ? ": this game needs PSRAM" : "");
+            return false;
+        }
+    }
+    static const neo_audio_t audio = {NEO_RATE, on_audio};
+    neo_set_audio(&audio);
+    err = neo_load(pack, file.getLength(), s_nev, ext_size);
+    if (err) {
+        printf("NeoPico::loadRom: neo_load failed (error %d)\r\n", err);
+        return false;
+    }
+    s_out_w = s_disp_w >= NEO_W ? NEO_W : s_disp_w;
+    s_crop = (NEO_W - s_out_w) / 2;
+    neo_reset();
+    printf("NeoPico: %s '%s'\r\n", h->name, h->title);
+    if (resumeState()) load_state(m_savePath);
+
+    getDisplay()->clear();
+#ifdef PICO_BUILD
+    if (neo_set_split(split_wait, split_go)) {
+        printf("NeoPico::loadRom: out of memory (frame snapshot)\r\n");
+        return false;
+    }
+    getDisplay()->flush();
+    st7789_idle = lcd_idle;
+    s_snd_pending = s_vid_pending = 0;
+    s_core1_run = true;
+    multicore_reset_core1();
+    multicore_launch_core1(core1_main);
+    io_flash_set_core1_pause(core1_flash_pause, core1_flash_resume);
+#endif
+    return true;
+}
+
+bool in_ram(NeoPico::loop)() {
+    if (!Core::loop()) {
+#ifdef PICO_BUILD
+        core1_stop();   // before anything writes to flash (config, saves)
+#endif
+        return false;
+    }
+
+    // retropico A -> A (shoot), B -> B (jump), SELECT -> C (grenade); SELECT + START quits
+    const uint16_t buttons = getInput()->getButtons();
+    uint32_t pad = 0;
+    if (buttons & Input::Button::UP) pad |= NEO_UP;
+    if (buttons & Input::Button::DOWN) pad |= NEO_DOWN;
+    if (buttons & Input::Button::LEFT) pad |= NEO_LEFT;
+    if (buttons & Input::Button::RIGHT) pad |= NEO_RIGHT;
+    if (buttons & Input::Button::B1) pad |= NEO_A;
+    if (buttons & Input::Button::B2) pad |= NEO_B;
+    if (buttons & Input::Button::SELECT) pad |= NEO_C;
+    if (buttons & Input::Button::START) pad |= NEO_START;
+    neo_set_pad(0, pad);
+
+#ifdef PICO_BUILD
+    // pacing: a deadline per frame; auto frameskip: no picture for the next frame when more than
+    // half a frame late
+    static uint64_t deadline;
+    static bool late, render = true;
+    const uint32_t frame_us = neo_frame_us();
+    if (!deadline) deadline = time_us_64() + frame_us;
+    render = !(late && render);
+    neo_run_frame(render, nullptr);
+    const uint64_t t = time_us_64();
+    if (t < deadline) {
+        busy_wait_until(from_us_since_boot(deadline));
+        late = false;
+    } else {
+        late = t - deadline > frame_us / 2;
+        if (t - deadline > 4 * frame_us) deadline = t;
+    }
+    deadline += frame_us;
+    audio_play(getAudio());
+    static uint32_t frames;
+    if (++frames == 600 && s_nev_file) {
+        printf("NeoPico: samples: %lu lines read from the SD card, %lu blocks missed\r\n",
+               (unsigned long) s_loaded, (unsigned long) s_misses);
+        frames = 0;
+    }
+#else
+    s_audio_frames = 0;
+    neo_run_frame(1, on_line);
+    if (getOverlay()->isVisible()) getOverlay()->onDraw({});
+    getDisplay()->flip();
+    if (s_audio_frames) getAudio()->play(s_audio, s_audio_frames);
+#endif
+    return true;
+}
+
+void NeoPico::close() {
+    printf("NeoPico::close()\r\n");
+#ifdef PICO_BUILD
+    core1_stop();   // everything handed over is done: the state is complete
+    io_flash_set_core1_pause(nullptr, nullptr);
+    st7789_idle = nullptr;
+#endif
+    save_state(m_savePath);
+}

@@ -34,3 +34,6 @@
 [submodule "external/cores/konpico"]
 	path = external/cores/konpico
 	url = https://github.com/retropico-dev/retropico-konami.git
+[submodule "external/cores/neopico"]
+	path = external/cores/neopico
+	url = https://github.com/retropico-dev/retropico-neogeo.git
