@@ -237,7 +237,7 @@ any free GPIOs, except that I2S LRCLK must be BCLK + 1. Buttons are active low w
 | VOL+ / VOL- | `BTN_VOL_UP` / `BTN_VOL_DOWN` | 6 / 7 | 21 (R) / 22 (L) |
 | Power latch (driven high at boot) | `PWR_HOLD` | - | 28 |
 | Battery voltage (ADC) | `PICO_VSYS_PIN` (board) | 29 | 29 |
-| Debug UART TX / RX (`PICO_DEBUG_UART`) | | 16 / 17 | 0 / - |
+| Debug UART TX / RX (`PICO_DEBUG_UART`, UART0 or 1 from the pins) | `UART_TX` / `UART_RX` | 16 / 17 | 0 / - |
 
 On the RP2350 board, these are wired but not used yet: X (7), Y (14), power button (12), LCD TE (17) and
 charge status (27). The L and R shoulder buttons are the volume buttons.

@@ -25,6 +25,10 @@ static std::string installArcadeCore(const std::string &rom, const std::function
     // Linux: the cores are separate programs
     (void) onProgress;
     return "";
+#elif !defined(PICO_USE_BOOTLOADER)
+    // a UI built without the bootloader (debugging with a probe): no arcade bank to write a core to
+    (void) onProgress;
+    return "arcade games need a PICO_USE_BOOTLOADER build";
 #else
     const std::string corePath = "sd:/cores/" + ext + ".bin";
     const p2d::Io::File file(corePath);
