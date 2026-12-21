@@ -85,6 +85,8 @@ static int s_audio_frames;
 #ifdef PICO_BUILD
 // ---- samples: a cache of 2 KB lines in PSRAM, backed by game.nev on the SD card ----
 #define LINE 2048
+static uint64_t s_spr_read_us;              // stats: time spent reading sprite pages from the SD card
+static uint64_t s_adpcm_read_us;            // stats: time spent reading sample lines from the SD card
 #define NONE 0xffff
 #define QUEUE 1024
 static Io::File *s_nev_file;
@@ -124,6 +126,13 @@ static void in_ram(adpcm_hint)(uint32_t start, uint32_t end) {
     }
 }
 
+// FatFs marks the file broken after a disk error and then refuses every read on it: the streaming
+// would stop for good (missing sprites, silent samples). The SD driver already retried: clear it,
+// the next request tries again.
+static void nev_clear_error() {
+    static_cast<FIL *>(s_nev_file->getHandler())->err = 0;
+}
+
 // core 0, while core 1 doesn't synthesize: read queued lines, for up to budget_us
 static void adpcm_service(uint32_t budget_us) {
     const uint32_t t0 = time_us_32();
@@ -141,8 +150,14 @@ static void adpcm_service(uint32_t budget_us) {
         s_slot_line[slot] = NONE;
         const uint32_t off = line * LINE;
         const uint32_t len = s_store_size - off < LINE ? s_store_size - off : LINE;
-        if (s_nev_file->read(s_ext_base + s_store_off + off, len, reinterpret_cast<char *>(s_cache + slot * LINE)) != (int32_t) len)
-            continue;
+        // through an SRAM buffer: the SD driver stores byte by byte, slow straight into the PSRAM
+        static uint8_t __attribute__((aligned(4))) buf[LINE];
+        const uint64_t r0 = time_us_64();
+        const bool ok = s_nev_file->read(s_ext_base + s_store_off + off, len, reinterpret_cast<char *>(buf)) == (int32_t) len;
+        if (ok) memcpy(s_cache + slot * LINE, buf, len);
+        else nev_clear_error();
+        s_adpcm_read_us += time_us_64() - r0;
+        if (!ok) continue;
         s_slot_line[slot] = line;
         s_line_slot[line] = (uint16_t) slot;
         s_slot_ref[slot] = 1;
@@ -151,7 +166,7 @@ static void adpcm_service(uint32_t budget_us) {
 }
 
 // ---- sprites: a cache of 2 KB pages in PSRAM, backed by game.nev on the SD card ----
-#define SPR_CACHE_MAX (2u << 20)
+#define SPR_CACHE_MAX (4u << 20)     // the rest of the PSRAM caches samples (their reads are off the emulation path)
 static uint32_t s_sprx_off, s_spr_pages, s_spr_slots, s_spr_hand, s_spr_frame, s_spr_loads;
 static uint8_t *s_spr_cache;
 static uint16_t *s_spr_slot, *s_spr_page;  // page -> slot, slot -> page (NONE: empty)
@@ -177,8 +192,15 @@ static void spr_need(uint32_t pg) {
         if (s_spr_page[slot] != NONE) s_spr_slot[s_spr_page[slot]] = NONE;
         s_spr_page[slot] = NONE;
         uint8_t *dst = s_spr_cache + (uint32_t) slot * NEO_SPR_PAGE;
-        if (s_nev_file->read(s_ext_base + s_sprx_off + pg * NEO_SPR_PAGE, NEO_SPR_PAGE,
-                             reinterpret_cast<char *>(dst)) <= 0) return;
+        // through an SRAM buffer: the SD driver stores byte by byte, slow straight into the PSRAM
+        static uint8_t __attribute__((aligned(4))) page[NEO_SPR_PAGE];
+        const uint64_t t0 = time_us_64();
+        const bool ok = s_nev_file->read(s_ext_base + s_sprx_off + pg * NEO_SPR_PAGE, NEO_SPR_PAGE,
+                                         reinterpret_cast<char *>(page)) == (int32_t) NEO_SPR_PAGE;
+        if (ok) memcpy(dst, page, NEO_SPR_PAGE);
+        else nev_clear_error();
+        s_spr_read_us += time_us_64() - t0;
+        if (!ok) return;
         s_spr_page[slot] = (uint16_t) pg;
         s_spr_slot[pg] = slot;
         s_spr_loads++;
@@ -205,6 +227,7 @@ static bool spr_cache_init(uint8_t *mem, uint32_t bytes) {
 // ---- core 1: sound and picture of the frames handed over by core 0 ----
 static volatile uint8_t s_snd_pending, s_vid_pending;
 static volatile bool s_core1_run;
+static volatile uint32_t s_core1_video_us, s_core1_frames;  // stats: core 1 time per drawn picture
 static uint16_t __attribute__((aligned(4))) s_lcd_line[2][NEO_W];
 
 static void in_ram(split_wait)(int what) {
@@ -220,8 +243,13 @@ static void in_ram(split_wait)(int what) {
 }
 
 // the sound goes to core 1, unless it is still drawing: then core 0 synthesizes it right away
+// frameskip active (a frame skipped lately): core 0 is the limit and core 1 draws only every other
+// frame, so it has time for the sound too, between lines (core1_sound). Otherwise (every frame drawn,
+// core 1 busy) core 0 synthesizes the sound while core 1 draws.
+static volatile bool s_skipping;
+
 static void in_ram(split_go)(int what) {
-    if (what == NEO_SPLIT_SOUND && s_vid_pending) {
+    if (what == NEO_SPLIT_SOUND && s_vid_pending && !s_skipping) {
         neo_output_sound();
         return;
     }
@@ -253,6 +281,7 @@ static void in_ram(core1_main)() {
             __wfe();
             continue;
         }
+        const uint32_t v0 = time_us_32();
         display->flush();
         display->setDisplayBounds((int16_t) ((s_disp_w - s_out_w) / 2), (int16_t) ((s_disp_h - NEO_H) / 2),
                                   (int16_t) s_out_w, (int16_t) NEO_H);
@@ -265,6 +294,8 @@ static void in_ram(core1_main)() {
             Osd::line(d, y, s_out_w);
             display->put(d, (uint32_t) s_out_w);
         }
+        s_core1_video_us += time_us_32() - v0;
+        s_core1_frames++;
         __dmb();
         s_vid_pending = 0;
         __sev();
@@ -322,10 +353,11 @@ static void in_ram(audio_play)(Audio *audio) {
     if (!n) return;
     const uint32_t start = t & (AUDIO_RING - 1);
     const uint32_t first = n < AUDIO_RING - start ? n : AUDIO_RING - start;
-    audio->play(&s_audio_ring[start * 2], (int) first);
-    if (n > first) audio->play(s_audio_ring, (int) (n - first));
+    // never waits for the output: what doesn't fit now stays in the ring for the next frame
+    uint32_t took = (uint32_t) audio->playSome(&s_audio_ring[start * 2], (int) first);
+    if (took == first && n > first) took += (uint32_t) audio->playSome(s_audio_ring, (int) (n - first));
     __dmb();
-    s_ar_tail = t + n;
+    s_ar_tail = t + took;
 }
 
 // game.nev into the PSRAM: everything if it fits, else program/BIOS/Z80, then the sprite and sample
@@ -379,7 +411,7 @@ static int load_nev(const neo_pack_t *h, const std::string &path, uint32_t *ext_
                (unsigned long) (sprx_size >> 10), (unsigned long) ((psize - c) >> 10));
         return 0;
     }
-    // program, BIOS, Z80; the sprite cache (if any); the samples' cache in the rest
+    // program, BIOS, Z80 (older packs only: now in flash); the sprite cache (if any); the samples' cache in the rest
     uint32_t cache_off = (s_store_off + LINE - 1) & ~(uint32_t) (LINE - 1);
     if (sprx_size) {
         if (cache_off + spr_cache + 16 * LINE > psize || !spr_cache_init(s_nev + cache_off, spr_cache)) return -1;
@@ -443,7 +475,8 @@ NeoPico::NeoPico(const Display::Settings &displaySettings) : Core(displaySetting
     s_core = this;
     s_disp_w = displaySettings.displaySize.x;
     s_disp_h = displaySettings.displaySize.y;
-    getAudio()->setup(NEO_RATE, 256);
+    // 6 buffers (48 ms): while frames are skipped, core 1 synthesizes two frames of sound at once
+    getAudio()->setup(NEO_RATE, 256, 2, 6);
 }
 
 // ---- save states: streamed block by block from/to the file ----
@@ -579,21 +612,52 @@ bool in_ram(NeoPico::loop)() {
     const uint32_t frame_us = neo_frame_us();
     if (!deadline) deadline = time_us_64() + frame_us;
     render = !(late && render);
+    static uint32_t since_skip = 100;
+    since_skip = render ? (since_skip < 100 ? since_skip + 1 : 100) : 0;
+    s_skipping = since_skip < 8;
+    static uint64_t emu_us;
+    const uint64_t e0 = time_us_64();
     neo_run_frame(render, nullptr);
     const uint64_t t = time_us_64();
+    emu_us += t - e0;
+    static uint64_t wait_us, audio_us, loop_us, last_loop;
+    if (last_loop) loop_us += e0 - last_loop;
+    last_loop = e0;
     if (t < deadline) {
         busy_wait_until(from_us_since_boot(deadline));
+        wait_us += deadline - t;
         late = false;
     } else {
         late = t - deadline > frame_us / 2;
         if (t - deadline > 4 * frame_us) deadline = t;
     }
     deadline += frame_us;
+    const uint64_t a0 = time_us_64();
     audio_play(getAudio());
+    audio_us += time_us_64() - a0;
     static uint32_t frames;
     if (++frames == 600 && s_nev_file) {
         printf("NeoPico: samples: %lu lines read from the SD card, %lu blocks missed\r\n",
                (unsigned long) s_loaded, (unsigned long) s_misses);
+        // last 600 frames (10 s): SD time per frame for sprites (on the emulation's path) and samples
+        static uint32_t spr_loads_prev;
+        static uint64_t spr_us_prev, adpcm_us_prev;
+        printf("NeoPico: per frame: %.2f sprite pages read (%.2f ms), sample reads %.2f ms\r\n",
+               (double) (s_spr_loads - spr_loads_prev) / 600.0, (double) (s_spr_read_us - spr_us_prev) / 600000.0,
+               (double) (s_adpcm_read_us - adpcm_us_prev) / 600000.0);
+        printf("NeoPico: core 0 %.2f ms/frame (emulation, waits for core 1 included), core 1 %.2f ms/picture "
+               "(%lu pictures)\r\n", (double) emu_us / 600000.0,
+               s_core1_frames ? (double) s_core1_video_us / 1000.0 / s_core1_frames : 0.0,
+               (unsigned long) s_core1_frames);
+        printf("NeoPico: frame loop %.2f ms: emulation %.2f, pacing wait %.2f, audio out %.2f, other %.2f\r\n",
+               (double) loop_us / 600000.0, (double) emu_us / 600000.0, (double) wait_us / 600000.0,
+               (double) audio_us / 600000.0, (double) (loop_us - emu_us - wait_us - audio_us) / 600000.0);
+        loop_us = wait_us = audio_us = 0;
+        emu_us = 0;
+        s_core1_video_us = s_core1_frames = 0;
+        spr_loads_prev = s_spr_loads;
+        spr_us_prev = s_spr_read_us;
+        adpcm_us_prev = s_adpcm_read_us;
         frames = 0;
     }
 #else
