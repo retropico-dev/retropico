@@ -320,6 +320,7 @@ bool KonPico::loadRom(const Io::File &file) {
     // EEPROM, then resume where the game was left (both saved by close())
     load_nvram(m_sramPath);
     if (resumeState()) load_state(m_savePath);
+    setStateHandlers(save_state, load_state);     // in-game menu
     {
         uint32_t size = 0;
         const uint8_t *nv = kon_nvram(&size);
@@ -367,7 +368,7 @@ bool in_ram(KonPico::loop)() {
     static bool late, render = true;
     const uint32_t frame_us = kon_frame_us();
     if (!deadline) deadline = time_us_64() + frame_us;
-    render = !(late && render);
+    render = !(frameskip() && late && render);
     kon_run_frame(render, on_line);
     if (render) frameDrawn();       // pictures drawn (fps: frames emulated)
     const uint64_t t = time_us_64();

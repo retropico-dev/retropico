@@ -604,9 +604,9 @@ bool NeoPico::loadRom(const Io::File &file) {
     s_out_w = s_disp_w >= NEO_W ? NEO_W : s_disp_w;
     s_crop = (NEO_W - s_out_w) / 2;
     neo_set_clip(s_crop, s_out_w);     // only the columns shown are drawn
-    // arcade mode (free play: START starts a game, no coins), unless the BIOS is a console one or there
-    // was no room for the backup RAM
-    if (s_backup && neo_set_mvs(s_backup, NEO_DIPS_FREE_PLAY) == 0) {
+    // arcade mode (free play: START starts a game, no coins), unless the settings ask for console
+    // mode, the BIOS is a console one or there was no room for the backup RAM
+    if (getConfig()->getNeoMode() == 0 && s_backup && neo_set_mvs(s_backup, NEO_DIPS_FREE_PLAY) == 0) {
         load_backup(m_sramPath);
         printf("NeoPico: arcade (MVS) mode, free play\r\n");
     } else {
@@ -616,6 +616,7 @@ bool NeoPico::loadRom(const Io::File &file) {
     neo_reset();
     printf("NeoPico: %s '%s'\r\n", h->name, h->title);
     if (resumeState()) load_state(m_savePath);
+    setStateHandlers(save_state, load_state);     // in-game menu
     if (s_backup) s_save_watch.sync(s_backup, 0x10000);    // as loaded: nothing to write yet
 
     getDisplay()->clear();
@@ -669,7 +670,7 @@ bool in_ram(NeoPico::loop)() {
     static bool late, render = true;
     const uint32_t frame_us = neo_frame_us();
     if (!deadline) deadline = time_us_64() + frame_us;
-    render = !(late && render);
+    render = !(frameskip() && late && render);
     static uint32_t since_skip = 100;
     since_skip = render ? (since_skip < 100 ? since_skip + 1 : 100) : 0;
     s_skipping = since_skip < 8;

@@ -3,21 +3,22 @@
 //
 
 #include "volume.h"
+#include "retropico_colors.h"
 
 using namespace p2d;
 using namespace retropico;
 
 VolumeWidget::VolumeWidget(const p2d::Utility::Vec4i &bounds) : Rectangle(bounds) {
-    setColor(Display::Color::GrayDark);
-    setOutlineColor(Display::Color::Red);
+    setColor(Night);
+    setOutlineColor(NeonCyan);
     setOutlineThickness(1);
 
     p_slider_rect = new Rectangle(1, getSize().y - 1, getSize().x - 2, getSize().y - 2);
     p_slider_rect->setOrigin(Origin::BottomLeft);
-    p_slider_rect->setColor(Display::Color::Yellow);
+    p_slider_rect->setColor(NeonPink);
     add(p_slider_rect);
 
-    p_text = new Text(getSize().x / 2, -2, "80", Display::Color::Yellow);
+    p_text = new Text(getSize().x / 2, -2, "80", (p2d::Display::Color) NeonCyan);
     p_text->setOrigin(Origin::Bottom);
     add(p_text);
 }

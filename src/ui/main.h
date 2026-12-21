@@ -6,21 +6,22 @@
 #define RETROPICO_MAIN_H
 
 #include "retropico_config.h"
-#include "rectangle.h"
+#include "retropico_theme.h"
+#include "widget.h"
 #include "filer.h"
 #include "menu.h"
 #include "settings.h"
 
-#define UI_FONT_HEIGHT 8
-
 namespace retropico {
-    class Ui : public p2d::Rectangle {
+    class Ui : public p2d::Widget {
     public:
         explicit Ui(p2d::Platform *platform);
 
         void onUpdate(p2d::Time delta) override;
 
         bool onInput(const uint16_t &buttons) override;
+
+        void onDraw(const p2d::Utility::Vec4i &bounds) override;
 
         Config *getConfig() { return p_config; }
 
@@ -36,6 +37,15 @@ namespace retropico {
 
         bool isDone() { return p_filer->isDone(); }
 
+        // the loading screen, drawn now (rom copy, boot)
+        void showLoading(const std::string &status, int pct);
+
+        // a message box over the current screen, drawn now, kept for ms
+        void showMessage(const std::string &text, uint32_t ms);
+
+        // show the game list or the settings
+        void showSettings(bool show);
+
         static Ui *getInstance();
 
     private:
@@ -49,6 +59,14 @@ namespace retropico {
         uint16_t m_buttons_old = 0;
         p2d::Clock m_repeat_clock{};
         p2d::Clock m_idle_clock{};      // since the last button: the flash's free space is erased when idle
+        p2d::Clock m_clock{};           // animations
+        std::string m_message;
+        p2d::Clock m_message_clock{};
+        uint32_t m_message_ms = 0;
+
+        void drawHeader();
+
+        void drawFooter();
     };
 }
 

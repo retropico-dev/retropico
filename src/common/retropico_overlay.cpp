@@ -24,7 +24,7 @@ Overlay::Overlay(Config *config, Platform *platform, const Utility::Vec4i &bound
     const auto size = Overlay::getSize();
     p_infoBox = new InfoBox({(int16_t) (size.x / 2), (int16_t) (size.y - 2)},
                             {(int16_t) (size.x - 4), 16},
-                            Black, YellowLight);
+                            Panel, NeonPink);
     p_infoBox->setOrigin(Origin::Bottom);
     p_infoBox->setVisibility(Visibility::Hidden);
     Overlay::add(p_infoBox);

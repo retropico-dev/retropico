@@ -194,6 +194,7 @@ bool TOKIPico::loadRom(const Io::File &file) {
     printf("TOKIPico: %s '%s', %lu KB\r\n", toki_header()->name, toki_header()->title,
            (unsigned long) (file.getLength() >> 10));
     if (resumeState()) load_state(m_savePath);     // resume where the game was left (saved by close())
+    setStateHandlers(save_state, load_state);     // in-game menu
 
     getDisplay()->clear();
 #ifdef PICO_BUILD
@@ -235,7 +236,7 @@ bool in_ram(TOKIPico::loop)() {
     static bool late, render = true;
     const uint32_t frame_us = toki_frame_us();
     if (!deadline) deadline = time_us_64() + frame_us;
-    render = !(late && render);
+    render = !(frameskip() && late && render);
     toki_run_frame(render, on_line);
     if (render) frameDrawn();       // pictures drawn (fps: frames emulated)
     const uint64_t t = time_us_64();

@@ -3,6 +3,7 @@
 //
 
 #include "infobox.h"
+#include "retropico_colors.h"
 
 using namespace p2d;
 using namespace retropico;
@@ -14,7 +15,7 @@ InfoBox::InfoBox(const Utility::Vec2i &pos, const Utility::Vec2i &size,
     InfoBox::setOutlineThickness(1);
     p_text = new Text((int16_t) (size.x / 2), (int16_t) (size.y / 2), "InfoBox !");
     p_text->setSize(size.x - 6, 0);
-    p_text->setColor(bg_color);
+    p_text->setColor(TextLight);
     p_text->setOrigin(Origin::Center);
     InfoBox::add(p_text);
     m_clock.restart();

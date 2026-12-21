@@ -5,17 +5,17 @@
 #ifndef RETROPICO_FILER_H
 #define RETROPICO_FILER_H
 
-#include <vector>
 #include "widget.h"
-#include "text.h"
 #include "../cores/core.h"
 #include "romlist.h"
 
-#define ROMS_FOLDER_COUNT 10  // one per Core::Type (nes, gb, sms, gg, md, snes, pce, ngp, lynx, cps1)
+#define ROMS_FOLDER_COUNT 10  // one per Core::Type (nes, gb, sms, gg, md, snes, pce, ngp, lynx, arcade)
 
 namespace retropico {
     class Filer : public p2d::Widget {
     public:
+        bool onInput(const uint16_t &buttons) override;
+
         explicit Filer(const p2d::Utility::Vec2i &pos, const p2d::Utility::Vec2i &size);
 
         void load();
@@ -24,35 +24,31 @@ namespace retropico {
 
         Core::Type getCore() { return m_core; }
 
-        [[nodiscard]] bool isDone() const { return m_done; }
-
-        // true when no system has any rom
-        bool isEmpty() const {
-            for (const auto &list: m_files) {
-                if (!list.empty()) return false;
-            }
-
-            return true;
+        [[nodiscard]] size_t getCount(int core) const {
+            return core >= 0 && core < ROMS_FOLDER_COUNT ? m_files[core].size() : 0;
         }
+
+        // "12/345" for the footer (empty: no games)
+        [[nodiscard]] std::string getPositionText() const;
+
+        [[nodiscard]] bool isDone() const { return m_done; }
 
     private:
         RomList m_files[ROMS_FOLDER_COUNT];   // sorted, compact (see romlist.h)
         p2d::Platform *p_platform;
         Core::Type m_core = Core::Type::Nes;
         int m_max_lines = 0;
-        int m_line_height = 0;
-        int m_file_index = 0;
-        int m_highlight_index = 0;
-        p2d::Rectangle *p_highlight;
-        std::vector<p2d::Text *> p_lines;
-        p2d::Text *p_no_rom_text;
+        int m_index = 0;            // selected game
+        int m_first = 0;            // first visible line
+        p2d::Clock m_select_clock{};   // since the selection changed (name scrolling)
         bool m_done = false;
 
-        bool onInput(const uint16_t &buttons) override;
 
-        void refresh();
+        void onDraw(const p2d::Utility::Vec4i &bounds) override;
 
         void setSelection(int index);
+
+        void launch(int index, bool newGame);
     };
 }
 

@@ -19,16 +19,27 @@ namespace retropico {
 
         static void hide() { s_visible = false; }
 
+        // fps counter (top left): frames emulated / drawn per second, or off
+        static void showFps(bool on, uint8_t fps = 0, uint8_t drawn = 0) {
+            s_fps = fps;
+            s_drawn = drawn;
+            s_fps_on = on;
+        }
+
         // draws the OSD part of picture line y (0: first line of the picture) into px (w pixels)
         static inline void line(uint16_t *px, const int y, const int w) {
-            if (s_visible) draw(px, y, w);
+            if (s_visible || (s_fps_on && y < 14)) draw(px, y, w);
         }
 
     private:
         static void draw(uint16_t *px, int y, int w);
 
+        static void drawFps(uint16_t *px, int y, int w);
+
         static volatile uint8_t s_volume;
         static volatile bool s_visible;
+        static volatile bool s_fps_on;
+        static volatile uint8_t s_fps, s_drawn;
     };
 }
 

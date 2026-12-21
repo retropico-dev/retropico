@@ -2,7 +2,11 @@
 // Created by cpasjuste on 01/08/23.
 //
 
+#include <algorithm>
 #include "core.h"
+#include "retropico_boot.h"
+#include "retropico_osd.h"
+#include "retropico_theme.h"
 
 using namespace p2d;
 using namespace retropico;
@@ -20,6 +24,9 @@ Core::Core(const Display::Settings &displaySettings, const Core::Type &core) : P
         printf("Core: new game, the saved state is not resumed\r\n");
     }
 
+    m_frameskip = p_config->getFrameskip();
+    printf("Core: cpu %lu MHz, frameskip %s\r\n", (unsigned long) Boot::currentCpuMhz(), m_frameskip ? "auto" : "off");
+
     // add overlay
     p_overlay = new Overlay(p_config, this, Core::getBounds());
     Core::add(p_overlay);
@@ -29,12 +36,17 @@ bool Core::loop() {
     // update inputs
     Platform::onInput(0);
 
-    // check for quit
-    uint16_t buttons = getInput()->getButtons();
-    if (buttons & Input::Button::START && buttons & Input::Button::SELECT ||
-        p_input->getButtons() & Input::Button::QUIT) {
-        return false;
+    // quit (Linux: the window closed)
+    if (p_input->getButtons() & Input::Button::QUIT) return false;
+
+    // START + SELECT: the in-game menu
+    const uint16_t raw = getInput()->getRawButtons();
+    if ((raw & Input::Button::START) && (raw & Input::Button::SELECT)) {
+        if (!gameMenu()) return false;
     }
+
+    // fps counter
+    Osd::showFps(p_config->getShowFps(), (uint8_t) (getFps() + 0.5f), (uint8_t) (getDrawnFps() + 0.5f));
 
     // update loop
     onUpdate(m_delta_clock.restart());
@@ -43,4 +55,181 @@ bool Core::loop() {
     //onDraw();
 
     return true;
+}
+
+// ---------------------------------------------------------------------------------------------------
+// In-game menu: the game paused (core 1 stopped after sending its lines), the menu drawn over the
+// picture straight to the LCD, redrawn only when something changes.
+
+namespace {
+    enum MenuItem { Resume, SaveState, LoadState, Frameskip, ShowFps, Volume, Quit, MenuCount };
+}
+
+static const char *menuLabel(int item) {
+    switch (item) {
+        case Resume: return "RESUME";
+        case SaveState: return "SAVE STATE";
+        case LoadState: return "LOAD STATE";
+        case Frameskip: return "FRAMESKIP";
+        case ShowFps: return "SHOW FPS";
+        case Volume: return "VOLUME";
+        default: return "QUIT GAME";
+    }
+}
+
+bool Core::gameMenu() {
+    auto display = getDisplay();
+    Theme::init(display);
+#ifdef PICO_BUILD
+    io_flash_core1_pause();     // core 1 sends its queued lines and stops: the LCD is ours
+    display->flush();
+#endif
+    const bool big = Theme::big;
+    const int16_t rowH = big ? 16 : 11;
+    const int16_t pw = (int16_t) std::min<int>(Theme::W - 16, big ? 220 : 200);
+    const int16_t titleH = big ? 26 : 14;
+    const int16_t ph = (int16_t) (titleH + MenuCount * rowH + (big ? 22 : 14));
+    const int16_t px = (int16_t) ((Theme::W - pw) / 2), py = (int16_t) ((Theme::H - ph) / 2);
+    int index = Resume, slot = p_config->getStateSlot();
+    std::string status;
+    bool done = false, quit = false, redraw = true, firstDraw = true;
+    uint16_t old = getInput()->getRawButtons();     // START + SELECT: wait for their release
+    Clock repeat;
+
+    const auto value = [&](int item) -> std::string {
+        switch (item) {
+            case SaveState:
+            case LoadState: {
+                std::string v = slot ? "SLOT " + std::to_string(slot) : "AUTO";
+                if (item == LoadState && !Io::fileExists(getStatePath(slot))) v += " -";
+                return v;
+            }
+            case Frameskip: return m_frameskip ? "AUTO" : "OFF";
+            case ShowFps: return p_config->getShowFps() ? "ON" : "OFF";
+            case Volume: return std::to_string(p_audio->getVolume()) + "%";
+            default: return "";
+        }
+    };
+
+    while (!done) {
+        if (redraw) {
+            if (firstDraw) {
+                // a dark frame around the panel, once
+                Theme::panel((int16_t) (px - 4), (int16_t) (py - 4), (int16_t) (pw + 8), (int16_t) (ph + 8), Night, Night);
+                firstDraw = false;
+            }
+            Theme::panel(px, py, pw, ph, NeonPink, Panel);
+            Theme::textCentered((int16_t) (Theme::W / 2), (int16_t) (py + (big ? 6 : 3)), "PAUSED", NeonYellow, big ? 2 : 1);
+            Theme::gradientLine((int16_t) (px + 6), (int16_t) (py + titleH - 3), (int16_t) (pw - 12), NeonPink, NeonCyan);
+            for (int i = 0; i < MenuCount; i++) {
+                const int16_t y = (int16_t) (py + titleH + i * rowH);
+                const int16_t ty = (int16_t) (y + (rowH - Theme::CH) / 2);
+                const bool sel = i == index;
+                if (sel) {
+                    display->fillRect((int16_t) (px + 4), y, (int16_t) (pw - 8), (int16_t) (rowH - 1), SelectBg);
+                    display->fillRect((int16_t) (px + 4), y, 2, (int16_t) (rowH - 1), NeonCyan);
+                }
+                Theme::text((int16_t) (px + 12), ty, menuLabel(i), sel ? TextLight : TextDim);
+                const std::string v = value(i);
+                if (!v.empty()) {
+                    const bool arrows = sel;
+                    const int16_t rx = (int16_t) (px + pw - 10);
+                    if (arrows) {
+                        Theme::textRight(rx, ty, ">", NeonPink);
+                        Theme::textRight((int16_t) (rx - Theme::CW * 2), ty, v, NeonCyan);
+                        Theme::textRight((int16_t) (rx - Theme::CW * 3 - Theme::textWidth(v)), ty, "<", NeonPink);
+                    } else {
+                        Theme::textRight(rx, ty, v, Theme::blend(NeonCyan, Panel, 100));
+                    }
+                }
+            }
+            const int16_t sy = (int16_t) (py + ph - (big ? 15 : 11));
+            Theme::textCentered((int16_t) (Theme::W / 2), sy, status.empty() ? "B: BACK TO THE GAME" : status,
+                                status.empty() ? TextDim : NeonGreen);
+#ifdef PICO_BUILD
+            display->flush();
+#else
+            display->flip();
+#endif
+            redraw = false;
+        }
+
+        sleep(16);
+        p_input->onUpdate();
+        const uint16_t raw = p_input->getRawButtons();
+        if (raw & Input::Button::QUIT) {
+            quit = done = true;
+            break;
+        }
+        uint16_t pressed = raw & ~old;
+        // held directions repeat
+        if (raw & old & (Input::Button::UP | Input::Button::DOWN | Input::Button::LEFT | Input::Button::RIGHT)) {
+            if (repeat.getElapsedTime().asMilliseconds() > 350) {
+                pressed |= raw & (Input::Button::UP | Input::Button::DOWN | Input::Button::LEFT | Input::Button::RIGHT);
+                repeat.restart();
+            }
+        } else if (pressed) {
+            repeat.restart();
+        }
+        old = raw;
+        if (!pressed) continue;
+        redraw = true;
+        if (pressed & Input::Button::UP) index = (index + MenuCount - 1) % MenuCount;
+        else if (pressed & Input::Button::DOWN) index = (index + 1) % MenuCount;
+        else if (pressed & (Input::Button::LEFT | Input::Button::RIGHT)) {
+            const int dir = pressed & Input::Button::LEFT ? -1 : 1;
+            if (index == SaveState || index == LoadState) {
+                slot = (slot + dir + 4) % 4;
+                p_config->setStateSlot((uint8_t) slot);
+            } else if (index == Frameskip) {
+                m_frameskip = !m_frameskip;
+                p_config->setFrameskip(m_frameskip);
+            } else if (index == ShowFps) {
+                p_config->setShowFps(!p_config->getShowFps());
+            } else if (index == Volume) {
+                const int v = std::max(0, std::min<int>(p_audio->getVolumeMax(), p_audio->getVolume() + dir * 10));
+                p_audio->setVolume((uint8_t) v);
+                p_config->setVolume(p_audio->getVolume());
+            }
+            status.clear();
+        } else if (pressed & (Input::Button::B1 | Input::Button::START)) {
+            if (index == Resume) {
+                done = true;
+            } else if (index == Quit) {
+                quit = done = true;
+            } else if (index == SaveState && p_save_state) {
+                p_save_state(getStatePath(slot));
+                status = "STATE SAVED";
+            } else if (index == LoadState && p_load_state) {
+                if (Io::fileExists(getStatePath(slot))) {
+                    p_load_state(getStatePath(slot));
+                    done = true;    // back to the game, from the loaded state
+                } else {
+                    status = "NO STATE IN THIS SLOT";
+                }
+            } else if (index == Frameskip || index == ShowFps) {
+                if (index == Frameskip) {
+                    m_frameskip = !m_frameskip;
+                    p_config->setFrameskip(m_frameskip);
+                } else {
+                    p_config->setShowFps(!p_config->getShowFps());
+                }
+            }
+        } else if (pressed & Input::Button::B2) {
+            done = true;
+        }
+    }
+
+    // buttons released before the game sees them again
+    while (p_input->getRawButtons() && !(p_input->getRawButtons() & Input::Button::QUIT)) {
+        sleep(16);
+        p_input->onUpdate();
+    }
+#ifdef PICO_BUILD
+    display->clear();           // the next picture redraws everything
+    display->flush();
+    io_flash_core1_resume();
+#endif
+    m_delta_clock.restart();
+    return !quit;
 }

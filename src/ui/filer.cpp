@@ -7,6 +7,8 @@
 #include "retropico_colors.h"
 #include "../bootloader/bootloader.h"
 #include "zip.h"
+#include "retropico_boot.h"
+#include "retropico_theme.h"
 #include <strings.h>
 
 #include <functional>
@@ -84,36 +86,8 @@ using namespace retropico;
 
 Filer::Filer(const Utility::Vec2i &pos, const Utility::Vec2i &size) : Widget(pos, size) {
     p_platform = Ui::getInstance()->getPlatform();
-
-    m_line_height = UI_FONT_HEIGHT + 6; // font height + margin
-    m_max_lines = (int16_t) (Filer::getSize().y / m_line_height);
-    if (m_max_lines * m_line_height < Filer::getSize().y) {
-        m_line_height = (int16_t) (Filer::getSize().y / m_max_lines);
-    }
-
-    // add highlight
-    p_highlight = new Rectangle({1, 1}, {Filer::getSize().x, (int16_t) (m_line_height + 4)}, true);
-    p_highlight->setColor(Red);
-    p_highlight->setOutlineColor(YellowLight);
-    p_highlight->setOutlineThickness(1);
-    Filer::add(p_highlight);
-
-    // add lines
-    for (int i = 0; i < m_max_lines; i++) {
-        auto line = new Text(3, (int16_t) (m_line_height * i + 6),
-                             (int16_t) (Filer::getSize().x - 4), (int16_t) m_line_height, "");
-        line->setColor(YellowLight);
-        p_lines.push_back(line);
-        Filer::add(line);
-    }
-
-    //
-    p_no_rom_text = new Text((int16_t) (size.x / 2), (int16_t) (size.y / 2),
-                             "! NO ROM FOUND !\r\n\r\n  CHECK SDCARD");
-    p_no_rom_text->setColor(Red);
-    p_no_rom_text->setOrigin(Origin::Center);
-    p_no_rom_text->setVisibility(Visibility::Hidden);
-    add(p_no_rom_text);
+    m_max_lines = (size.y - 4) / Theme::rowH;
+    if (m_max_lines < 1) m_max_lines = 1;
 
     // set repeat delay for ui
     p_platform->getInput()->setRepeatDelay(INPUT_DELAY_UI);
@@ -127,20 +101,17 @@ void Filer::load() {
         printf("Filer::load: loaded %lu roms from %s\r\n", (unsigned long) m_files[i].size(), Core::getRomsPath(i).c_str());
     }
 
-    // set current browsing directory (core) to latest one
-    // (the menu goes through setCore(), which resets the selection: restore the selection after it.
-    // lineForCore() maps an unknown/out of range core, e.g. from a corrupt config, to the first line)
+    // back to the last system and game (lineForCore() maps an unknown core, e.g. from a corrupt
+    // config, to the first line)
     const int savedIndex = Ui::getInstance()->getConfig()->getFilerCurrentCoreIndex();
-    Ui::getInstance()->getMenu()->setSelection(
-        Menu::lineForCore(Ui::getInstance()->getConfig()->getFilerCurrentCore()));
+    setCore(Menu::coreForLine(Menu::lineForCore(Ui::getInstance()->getConfig()->getFilerCurrentCore())));
     setSelection(savedIndex);
+}
 
-    // set no rom message if needed
-    const auto &empty = m_files[m_core].empty();
-    p_highlight->setVisibility(empty ? Visibility::Hidden : Visibility::Visible);
-    p_no_rom_text->setVisibility(empty ? Visibility::Visible : Visibility::Hidden);
-
-    refresh();
+std::string Filer::getPositionText() const {
+    const auto count = m_files[m_core].size();
+    if (!count) return "";
+    return std::to_string(m_index + 1) + "/" + std::to_string(count);
 }
 
 // The part of a rom that goes to flash: all of it, except a big Neo Geo pack (.neo with its .nev
@@ -176,42 +147,55 @@ static bool isSameFile(const std::string &sdPath, const std::string &flashPath) 
 }
 
 bool Filer::onInput(const uint16_t &buttons) {
-    if (!isVisible() || Ui::getInstance()->getMenu()->isVisible()) return false;
+    if (!isVisible()) return false;
 
-    // moves: setSelection() keeps the selection in the middle of the screen, clamped to the list
     const int count = static_cast<int>(m_files[m_core].size());
-    const int index = m_file_index + m_highlight_index;
     if (buttons & (Input::Button::UP | Input::Button::DOWN | Input::Button::LEFT | Input::Button::RIGHT)) {
         if (count > 0) {
-            if (buttons & Input::Button::UP) setSelection(index > 0 ? index - 1 : count - 1);     // wraps
-            else if (buttons & Input::Button::DOWN) setSelection(index < count - 1 ? index + 1 : 0);
-            else if (buttons & Input::Button::LEFT) setSelection(index - m_max_lines);
-            else setSelection(index + m_max_lines);
+            if (buttons & Input::Button::UP) setSelection(m_index > 0 ? m_index - 1 : count - 1);     // wraps
+            else if (buttons & Input::Button::DOWN) setSelection(m_index < count - 1 ? m_index + 1 : 0);
+            else if (buttons & Input::Button::LEFT) setSelection(m_index - m_max_lines);
+            else setSelection(m_index + m_max_lines);
         }
-        refresh();
         return true;
     }
 
-    // A: play (resume the saved state), START: new game (the saved state is not resumed)
-    if (buttons & (Input::Button::B1 | Input::Button::START) && index < count) {
-        const bool newGame = !(buttons & Input::Button::B1);
+    // A: play (resumes the saved state, unless that setting is off), START: new game
+    if (buttons & (Input::Button::B1 | Input::Button::START) && m_index < count) {
+        const bool newGame = !(buttons & Input::Button::B1) || !Ui::getInstance()->getConfig()->getAutoLoadState();
+        launch(m_index, newGame);
+        return true;
+    }
+
+    return Widget::onInput(buttons);
+}
+
+// the name shown: no extension (a zip gets a tag instead)
+static std::string displayName(const char *file, bool *zip) {
+    std::string name = file;
+    const auto dot = name.rfind('.');
+    *zip = dot != std::string::npos && strcasecmp(name.c_str() + dot, ".zip") == 0;
+    if (dot != std::string::npos && dot > 0) name.resize(dot);
+    return name;
+}
+
+void Filer::launch(int index, bool newGame) {
         const std::string name = m_files[m_core].name(index);
         const std::string path = Core::getRomsPath(m_core) + "/" + name;
 
         // arcade games: their standalone core (sd:/cores/<ext>.bin) goes to the arcade bank first
         if (m_core == Core::Type::Arcade) {
-            Ui::getInstance()->getOverlay()->getInfoBox()->show("Loading core...", 0, p_platform);
+            Ui::getInstance()->showLoading("Installing the arcade core...", 0);
             int lastCoreProgress = -1;
-            const std::string err = installArcadeCore(name, [this, &lastCoreProgress](const uint8_t progress) {
+            const std::string err = installArcadeCore(name, [&lastCoreProgress](const uint8_t progress) {
                 if (progress == lastCoreProgress) return;
                 lastCoreProgress = progress;
-                Ui::getInstance()->getOverlay()->getInfoBox()->show(
-                    "Loading core... " + std::to_string(progress) + "%", 0, p_platform);
+                Ui::getInstance()->showLoading("Installing the arcade core...", progress);
             });
             if (!err.empty()) {
                 printf("Filer: %s\r\n", err.c_str());
-                Ui::getInstance()->getOverlay()->getInfoBox()->show(err, 3000, p_platform);
-                return true;
+                Ui::getInstance()->showMessage(err, 4000);
+                return;
             }
         }
 
@@ -222,8 +206,8 @@ bool Filer::onInput(const uint16_t &buttons) {
                             && strcasecmp(name.c_str() + name.size() - 4, ".zip") == 0;
         if (zipped && !zipFind(path, &zip)) {
             printf("Filer: %s: no rom found in the zip (or zip64 / encrypted / unsupported method)\r\n", path.c_str());
-            Ui::getInstance()->getOverlay()->getInfoBox()->show("Unsupported zip file", 3000, p_platform);
-            return true;
+            Ui::getInstance()->showMessage("Unsupported zip file", 3000);
+            return;
         }
         const std::string romName = zipped ? zip.name : name;
         const std::string flashPath = "flash:/rom/" + romName;
@@ -245,16 +229,16 @@ bool Filer::onInput(const uint16_t &buttons) {
         // copy new rom
         if (inFlash) printf("Filer: %s is already in flash\r\n", path.c_str());
         else printf("Filer: %s %s to %s\r\n", zipped ? "unzipping" : "copying", path.c_str(), flashPath.c_str());
-        const std::string loading = newGame ? "New game... " : "Loading... ";
-        Ui::getInstance()->getOverlay()->getInfoBox()->show(loading, 0, p_platform);
+        bool zipTag;
+        const std::string loading = (newGame ? "New game: " : "Loading ") + displayName(name.c_str(), &zipTag);
+        Ui::getInstance()->showLoading(loading, inFlash ? 100 : 0);
         // redraw on every percent change: the percentage moves by 4 KB / rom size per step, so
         // "every 5%" skipped most updates for many rom sizes (e.g. 7, 14, 21, 28, 35...)
         int lastProgress = -1;
-        const auto onProgress = [this, &lastProgress, &loading](const uint8_t progress) {
+        const auto onProgress = [&lastProgress, &loading](const uint8_t progress) {
             if (progress == lastProgress) return;
             lastProgress = progress;
-            const std::string msg = loading + std::to_string(progress) + "%";
-            Ui::getInstance()->getOverlay()->getInfoBox()->show(msg, 0, p_platform);
+            Ui::getInstance()->showLoading(loading, progress);
         };
         const auto copyRom = [&] {
             return zipped ? zipExtract(path, zip, flashPath, onProgress)
@@ -278,96 +262,107 @@ bool Filer::onInput(const uint16_t &buttons) {
             Ui::getInstance()->getConfig()->setNewGame(newGame);
             Ui::getInstance()->getConfig()->save();
 
-            // write bootloader "config"
-            // a whole flash sector: static (4 KB would overflow the core 0 stack) and zeroed
-            static char magic[FLASH_SECTOR_SIZE];
-            memset(magic, 0, sizeof(magic));
-            if (m_core == Core::Type::Nes) {
-                strcpy(magic, "NES");
-            } else if (m_core == Core::Type::Gb) {
-                strcpy(magic, "GB");
-            } else if (m_core == Core::Type::Genesis) {
-                strcpy(magic, "MD");
-            } else if (m_core == Core::Type::Snes) {
-                strcpy(magic, "SNES");
-            } else if (m_core == Core::Type::Pce) {
-                strcpy(magic, "PCE");
-            } else if (m_core == Core::Type::Ngp) {
-                strcpy(magic, "NGP");
-            } else if (m_core == Core::Type::Lynx) {
-                strcpy(magic, "LYNX");
-            } else if (m_core == Core::Type::Arcade) {
-                strcpy(magic, "ARCADE");
-            } else {
-                strcpy(magic, "SMS");
-            }
-            io_flash_write_sector(FLASH_TARGET_OFFSET_CONFIG, (const uint8_t *) magic);
+            // the core the bootloader starts (and the boot settings)
+            static const char *magics[ROMS_FOLDER_COUNT] = {
+                "NES", "GB", "SMS", "SMS", "MD", "SNES", "PCE", "NGP", "LYNX", "ARCADE"
+            };
+            Boot::write(magics[m_core], Ui::getInstance()->getConfig());
 
             printf("Filer: done... rebooting to bootloader...\r\n");
             m_done = true;
-            return true;
+            return;
         }
 
         printf("Filer: failed to load rom (%s)\r\n", path.c_str());
-        Ui::getInstance()->getOverlay()->getInfoBox()->show("Loading failed: check the sd card", 2500, p_platform);
-        Ui::getInstance()->getOverlay()->getInfoBox()->hide();
-    }
-
-    return Widget::onInput(buttons);
+        Ui::getInstance()->showMessage("Loading failed: check the SD card", 4000);
 }
 
-void Filer::refresh() {
-    // update "lines"
-    for (int i = 0; i < m_max_lines; i++) {
-        if (m_file_index + i >= m_files[m_core].size()) {
-            p_lines[i]->setVisibility(Visibility::Hidden);
-        } else {
-            p_lines[i]->setVisibility(Visibility::Visible);
-            p_lines[i]->setString(m_files[m_core].name(i + m_file_index));
-            if (i == m_highlight_index) {
-                p_lines[i]->setColor(Yellow);
-                p_lines[i]->setScroll(true);
-                p_highlight->setPosition(p_highlight->getPosition().x, (int16_t) (p_lines[i]->getPosition().y - 5));
-            } else {
-                p_lines[i]->setColor(YellowLight);
-                p_lines[i]->setScroll(false);
-            }
-        }
+void Filer::onDraw(const Utility::Vec4i &bounds) {
+    auto d = p_platform->getDisplay();
+    const auto &files = m_files[m_core];
+    const int count = (int) files.size();
+
+    if (count == 0) {
+        // nothing for this system: where to put games
+        const int16_t cy = (int16_t) (bounds.y + bounds.h / 2);
+        Theme::textCentered((int16_t) (Theme::W / 2), (int16_t) (cy - Theme::CH * (Theme::big ? 3 : 2)),
+                            "NO GAMES FOUND", NeonPink, Theme::big ? 2 : 1);
+        Theme::textCentered((int16_t) (Theme::W / 2), (int16_t) (cy + 2), Theme::big ? "Copy your games to" : "copy games to",
+                            TextDim);
+        Theme::textCentered((int16_t) (Theme::W / 2), (int16_t) (cy + Theme::CH + 6),
+                            Core::getRomsPath(m_core) + "/", NeonCyan);
+        Widget::onDraw(bounds);
+        return;
     }
 
-    // set config
-    Ui::getInstance()->getConfig()->setFilerCurrentCoreIndex(m_file_index + m_highlight_index);
+    const int16_t sbw = Theme::big ? 4 : 2;                     // scroll bar
+    const int16_t x0 = (int16_t) (bounds.x + (Theme::big ? 4 : 1));
+    const int16_t w = (int16_t) (bounds.w - sbw - (Theme::big ? 8 : 3));
+    const int16_t y0 = (int16_t) (bounds.y + 2);
+    const int lines = std::min(count - m_first, m_max_lines);
+    for (int i = 0; i < lines; i++) {
+        const int index = m_first + i;
+        const int16_t y = (int16_t) (y0 + i * Theme::rowH);
+        const int16_t ty = (int16_t) (y + (Theme::rowH - Theme::CH) / 2 + (Theme::big ? 1 : 0));
+        const bool sel = index == m_index;
+        bool zip;
+        const std::string name = displayName(files.name(index), &zip);
+        int16_t tx = (int16_t) (x0 + (Theme::big ? 10 : 8));
+        int16_t tw = (int16_t) (w - (tx - x0) - 2);
+        if (zip && Theme::big) tw = (int16_t) (tw - Theme::textWidth("ZIP") - 6);
+        if (sel) {
+            d->fillRect(x0, y, w, Theme::rowH, SelectBg);
+            d->drawFastHLine(x0, y, w, NeonPink);
+            d->drawFastHLine(x0, (int16_t) (y + Theme::rowH - 1), w, NeonPink);
+            d->fillRect(x0, y, Theme::big ? 3 : 2, Theme::rowH, NeonCyan);
+            Theme::textClipped(tx, ty, tw, name, TextLight, m_select_clock.getElapsedTime().asMilliseconds());
+        } else {
+            if (index & 1) d->fillRect(x0, y, w, Theme::rowH, RowAlt);
+            Theme::textClipped(tx, ty, tw, name, Theme::blend(TextDim, TextLight, 110));
+        }
+        if (zip && Theme::big) Theme::textRight((int16_t) (x0 + w - 4), ty, "ZIP", sel ? NeonYellow : Grid);
+    }
+
+    // scroll bar
+    const int16_t sx = (int16_t) (bounds.x + bounds.w - sbw - (Theme::big ? 2 : 0));
+    const int16_t sh = (int16_t) (m_max_lines * Theme::rowH);
+    d->fillRect(sx, y0, sbw, sh, Grid);
+    if (count > m_max_lines) {
+        const int16_t th = (int16_t) std::max(6, sh * m_max_lines / count);
+        const int16_t ty = (int16_t) (y0 + (sh - th) * m_first / (count - m_max_lines));
+        d->fillRect(sx, ty, sbw, th, NeonCyan);
+    } else {
+        d->fillRect(sx, y0, sbw, sh, NeonCyan);
+    }
+
+    Widget::onDraw(bounds);
 }
 
 void Filer::setSelection(int index) {
     const int count = static_cast<int>(m_files[m_core].size());
     if (count <= 0) {
-        m_file_index = 0;
-        m_highlight_index = 0;
+        m_index = m_first = 0;
         return;
     }
     if (index < 0) index = 0;
     if (index >= count) index = count - 1;
+    if (index != m_index) m_select_clock.restart();
+    m_index = index;
 
     // first visible line: the selection in the middle of the screen, clamped to the list
     const int lines = count < m_max_lines ? count : m_max_lines;
     int first = index - m_max_lines / 2;
     if (first > count - lines) first = count - lines;
     if (first < 0) first = 0;
-    m_file_index = first;
-    m_highlight_index = index - first;
+    m_first = first;
+
+    Ui::getInstance()->getConfig()->setFilerCurrentCoreIndex(m_index);
 }
 
 void Filer::setCore(const Core::Type &core) {
     m_core = core;
-    m_file_index = 0;
-    m_highlight_index = 0;
-
-    const auto &empty = m_files[m_core].empty();
-    p_highlight->setVisibility(empty ? Visibility::Hidden : Visibility::Visible);
-    p_no_rom_text->setVisibility(empty ? Visibility::Visible : Visibility::Hidden);
-
+    m_index = m_first = 0;
+    m_select_clock.restart();
     Ui::getInstance()->getConfig()->setFilerCurrentCores(static_cast<uint8_t>(core));
-
-    refresh();
+    setSelection(0);
 }

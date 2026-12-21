@@ -16,6 +16,12 @@ extern "C" {
 }
 
 #ifdef PICO_BUILD
+// emulation behind real time (us), for the auto frameskip. Reset whenever the audio output was full:
+// emulation is then ahead of the audio, the clock that matters. Without that, time lost while the
+// audio ran dry (a heavy stretch) was never paid back, and the core kept skipping every other frame.
+static int32_t lag_us;
+#endif
+#ifdef PICO_BUILD
 #include "pico/multicore.h"
 #include "hardware/sync.h"
 #endif
@@ -221,6 +227,7 @@ bool LynxPico::loadRom(const Io::File &file) {
     printf("LynxPico: '%s', %lu KB\r\n", lynx.title, (unsigned long) (size >> 10));
     // resume where the game was left (saved by close())
     if (resumeState()) load_state(m_savePath);
+    setStateHandlers(save_state, load_state);     // in-game menu
 
     getDisplay()->clear();
 #ifdef PICO_BUILD
@@ -259,7 +266,6 @@ bool in_ram(LynxPico::loop)() {
 #ifdef PICO_BUILD
     // auto frameskip: skip the next render once emulation has fallen more than half a frame
     // behind real time; faster frames pay the lag back first
-    static int32_t lag_us;
     const int32_t frame_us = (int32_t) lynx_frame_us();   // from the game's timer setup (~60 Hz)
     // lag = whole loop period (emulation, audio output, input, ...) against real time: when the
     // core keeps up, play() blocking on the audio output paces the loop and the lag stays ~0.
@@ -270,7 +276,7 @@ bool in_ram(LynxPico::loop)() {
     t_prev = t0;
     if (lag_us < -frame_us) lag_us = -frame_us;
     if (lag_us > 100000) lag_us = 100000;
-    lynx.skip_render = lag_us > frame_us / 2 && !lynx.skip_render;
+    lynx.skip_render = frameskip() && lag_us > frame_us / 2 && !lynx.skip_render;
     lynx_run_frame();
     if (!lynx.skip_render) frameDrawn();     // pictures drawn (fps: frames emulated)
 #else
@@ -281,7 +287,15 @@ bool in_ram(LynxPico::loop)() {
 #endif
 
     // paces the emulation on the audio output (blocks while the output buffers are full)
-    if (s_audio_frames) getAudio()->play(s_audio, s_audio_frames);
+    if (s_audio_frames) {
+#ifdef PICO_BUILD
+        const uint32_t a0 = time_us_32();
+        getAudio()->play(s_audio, s_audio_frames);
+        if (time_us_32() - a0 > 1000) lag_us = 0;      // the output was full: ahead of the audio
+#else
+        getAudio()->play(s_audio, s_audio_frames);
+#endif
+    }
 
     return true;
 }

@@ -20,6 +20,12 @@ set(SNES_INCLUDES
 set(SNES_FLAGS
         -DMB_SNESPICO
 )
+# Super FX profiling lines on the console every 2 s (core 0 / core 1 breakdown). Off by default:
+# printing them over USB serial blocks the emulation long enough to cost a few frames.
+option(RETROPICO_SNES_STATS "SNES core: print Super FX profiling stats" OFF)
+if (RETROPICO_SNES_STATS)
+    list(APPEND SNES_FLAGS -DRETROPICO_SNES_STATS=1)
+endif ()
 
 ####################
 # snespico binary

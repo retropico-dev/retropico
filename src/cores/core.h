@@ -53,6 +53,23 @@ namespace retropico {
         // false for a "new game" launch (START in the ui): don't load the saved state
         [[nodiscard]] bool resumeState() const { return m_resume; }
 
+        // auto frameskip allowed (settings, in-game menu)
+        [[nodiscard]] bool frameskip() const { return m_frameskip; }
+
+        // the core's save state functions, for the in-game menu (state slots)
+        typedef void (*StateFunc)(const std::string &path);
+
+        void setStateHandlers(StateFunc save, StateFunc load) {
+            p_save_state = save;
+            p_load_state = load;
+        }
+
+        // state file of a slot: 0 is the automatic one (saved on exit, resumed by A in the ui)
+        std::string getStatePath(int slot) {
+            if (!slot) return m_savePath;
+            return m_savePath.substr(0, m_savePath.size() - 4) + ".st" + std::to_string(slot);
+        }
+
         static std::string getRomsPath(int core) {
             if (core == Nes) {
                 return "sd:/roms/nes";
@@ -102,12 +119,18 @@ namespace retropico {
         }
 
     protected:
+        // the in-game menu (START + SELECT): false to quit the game
+        bool gameMenu();
+
         Config *p_config;
         Overlay *p_overlay;
         std::string m_romName;
         std::string m_sramPath;
         std::string m_savePath;
         bool m_resume = true;
+        bool m_frameskip = true;
+        StateFunc p_save_state = nullptr;
+        StateFunc p_load_state = nullptr;
     };
 }
 
