@@ -104,6 +104,7 @@ function(retropico_export_arcade_core target ext)
                 COMMAND ${CMAKE_OBJCOPY} -O binary $<TARGET_FILE:${target}> ${CMAKE_BINARY_DIR}/sdcard/cores/${ext}.bin
                 COMMENT "arcade core: sdcard/cores/${ext}.bin"
                 VERBATIM)
+        set_property(GLOBAL APPEND PROPERTY RETROPICO_ARCADE_TARGETS ${target})
     endif ()
 endfunction()
 
@@ -118,4 +119,9 @@ endif ()
 # microboy-bootloader
 if (PICO_USE_BOOTLOADER)
     add_subdirectory(src/bootloader)
+    # building retropico (the uf2) also builds the arcade cores, so sdcard/cores is always up to date
+    get_property(_arcade_targets GLOBAL PROPERTY RETROPICO_ARCADE_TARGETS)
+    if (_arcade_targets)
+        add_dependencies(retropico ${_arcade_targets})
+    endif ()
 endif ()

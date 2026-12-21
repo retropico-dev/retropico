@@ -63,9 +63,13 @@ static std::string nev_path(const std::string &rom) {
 }
 
 static bool read_file(const Io::File &f, uint32_t off, uint8_t *dst, uint32_t len) {
+    // through an SRAM buffer: the SD driver stores each byte as it arrives, which is slow and was
+    // unreliable straight into the PSRAM; one memcpy per 4 KB is fast
+    static uint8_t bounce[4096];
     while (len) {
-        const uint32_t n = len > 32768 ? 32768 : len;
-        if (f.read(off, n, reinterpret_cast<char *>(dst)) != (int32_t) n) return false;
+        const uint32_t n = len > sizeof(bounce) ? sizeof(bounce) : len;
+        if (f.read(off, n, reinterpret_cast<char *>(bounce)) != (int32_t) n) return false;
+        memcpy(dst, bounce, n);
         off += n;
         dst += n;
         len -= n;
@@ -328,10 +332,16 @@ static void in_ram(audio_play)(Audio *audio) {
 // caches (each section that fits stays whole)
 static int load_nev(const neo_pack_t *h, const std::string &path, uint32_t *ext_size) {
     psram_reinit_timing();      // the PSRAM clock follows the (overclocked) system clock
-    const size_t psize = __psram_largest_free_block();
+    size_t psize = __psram_largest_free_block();
     printf("NeoPico: PSRAM %lu KB (largest block %lu KB)\r\n", (unsigned long) (__psram_size >> 10),
            (unsigned long) (psize >> 10));
     if (!psize) return -1;
+    // TLSF rounds a big request up to its next size class (~1/32 of the size), so the largest free
+    // block itself can't be allocated: take a little less, in 64 KB steps, until it succeeds
+    psize &= ~(size_t) 0xffff;
+    while (psize >= 0x10000 && !(s_nev = static_cast<uint8_t *>(__psram_malloc(psize)))) psize -= 0x10000;
+    if (!s_nev) return -1;
+    printf("NeoPico: %lu KB of PSRAM allocated\r\n", (unsigned long) (psize >> 10));
     s_nev_file = new Io::File(path);
     if (!s_nev_file->isOpen()) return -2;
     // FatFs fast seek: a cluster link map, so the streaming's random reads don't walk the FAT chain
@@ -351,8 +361,6 @@ static int load_nev(const neo_pack_t *h, const std::string &path, uint32_t *ext_
     const uint32_t samples_end = s_store_off + s_store_size;
     const uint32_t total = sprx_size ? s_sprx_off + sprx_size : samples_end;
     if (s_nev_file->getLength() < s_ext_base + total) return -3;
-    s_nev = static_cast<uint8_t *>(__psram_malloc(psize));
-    if (!s_nev) return -1;
     if (total <= psize) {           // all in PSRAM: no streaming
         if (!read_file(*s_nev_file, s_ext_base, s_nev, total)) return -4;
         delete s_nev_file;
