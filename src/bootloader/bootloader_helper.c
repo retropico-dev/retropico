@@ -202,6 +202,11 @@ void configClock(int clk_index, uint32_t src, uint32_t auxsrc) {
 //****************************************************************************
 // Use the external oscillator as the clock reference to gain a bit of speed!
 void initClock() {
+#ifdef PICO_RP2350
+    // the SDK's runtime already runs the RP2350 from the PLL (150 MHz); re-clocking here would also
+    // change clk_peri under the debug UART the SDK set up (the log would turn to garbage)
+    return;
+#endif
     // Start tick in watchdog
     watchdog_start_tick(XOSC_MHZ);
 

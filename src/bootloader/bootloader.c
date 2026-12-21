@@ -102,6 +102,12 @@ int startMainApplication() {
         // Hold DMA block in reset again (in case the application doesn't
         // need DMA and doesn't want to waste power)
         reset_block(RESETS_RESET_DMA_BITS);
+        printf("BL: jumping to 0x%08lx (sp 0x%08lx, reset 0x%08lx)\r\n", sAppStartOffset,
+               ((const uint32_t *) (sAppStartOffset + APP_VECTORS))[0], ((const uint32_t *) (sAppStartOffset + APP_VECTORS))[1]);
+#if defined(PICO_DEBUG_UART) || defined(PICO_DEBUG_USB)
+        stdio_flush();
+        sleep_ms(5);            // let the UART drain before the application re-initialises it
+#endif
 
         asm volatile (
             "mov r0, %[start]\n"
@@ -236,7 +242,6 @@ int main(void) {
     uint32_t scratch = watchdog_hw->scratch[0];
     uint32_t image = watchdog_hw->scratch[1];
 
-    stdio_init_all();
     printf("BL: scratch: 0x%08lx\r\n", scratch);
 
     // Use xosc, which will give us a speed boost
