@@ -230,6 +230,9 @@ bool Core::gameMenu() {
     display->flush();
     io_flash_core1_resume();
 #endif
+    // remember the settings now (a reset or power off would lose them): written only if they changed,
+    // after core 1 resumed (the flash write pauses it again by itself)
+    p_config->save();
     m_delta_clock.restart();
     return !quit;
 }
