@@ -317,6 +317,10 @@ bool in_ram(NGPPico::loop)() {
     static uint64_t t_prev;
     const uint64_t t0 = time_us_64();
     if (t_prev) lag_us += (int32_t) (t0 - t_prev) - frame_us;
+    // the last frame was skipped (cheap) and still took a whole frame: the audio output paces the
+    // loop, the emulation is not behind (lag left over from a pause, loading...): forget it, or it
+    // would skip every other frame forever
+    if (t_prev && ngp.skip_render && (int32_t) (t0 - t_prev) > frame_us * 15 / 16) lag_us = 0;
     t_prev = t0;
     if (lag_us < -frame_us) lag_us = -frame_us;
     if (lag_us > 100000) lag_us = 100000;

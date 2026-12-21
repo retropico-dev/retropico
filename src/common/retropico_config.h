@@ -83,7 +83,7 @@ namespace retropico {
             uint8_t new_game = 0;
             uint16_t filer_current_core_index = 0;
             uint8_t auto_load_state = 1;
-            uint8_t frameskip = 1;
+            uint8_t frameskip = 0;          // off: games that keep up only lose frames to audio jitter
             uint8_t show_fps = 0;
             uint8_t neo_mode = 0;
             uint8_t state_slot = 0;

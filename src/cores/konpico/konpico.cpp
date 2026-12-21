@@ -371,15 +371,23 @@ bool in_ram(KonPico::loop)() {
     render = !(frameskip() && late && render);
     kon_run_frame(render, on_line);
     if (render) frameDrawn();       // pictures drawn (fps: frames emulated)
+    static uint64_t t_last;     // the previous frame's end
     const uint64_t t = time_us_64();
     if (t < deadline) {
         busy_wait_until(from_us_since_boot(deadline));
         late = false;
     } else {
-        late = t - deadline > frame_us / 2;
+        // a whole frame of slack: the audio output paces the loop per buffer (up to ~8 ms at a time),
+        // so on-time frames can end up to half a frame late; only skip when really behind
+        late = t - deadline > frame_us;
         if (t - deadline > 4 * frame_us) deadline = t;      // way behind (loading, ...): restart
+        // a skipped (cheap) frame still took a whole frame: the audio output paces the loop at real
+        // time, the emulation is not behind. Restart from now, or one late moment (a pause, loading)
+        // would skip every other frame forever.
+        else if (!render && t_last && t - t_last > frame_us * 15 / 16) { deadline = t; late = false; }
     }
     deadline += frame_us;
+    t_last = t;
     audio_play(getAudio());
 #else
     s_audio_frames = 0;
