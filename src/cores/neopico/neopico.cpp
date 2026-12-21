@@ -54,6 +54,30 @@ using namespace p2d;
 
 static NeoPico *s_core;
 static SaveWatch s_save_watch;
+static uint8_t *s_backup;           // arcade (MVS) battery-backed RAM, 64 KB (PSRAM): saved as game.srm
+
+static void backup_alloc() {
+#ifdef PICO_BUILD
+    s_backup = static_cast<uint8_t *>(__psram_malloc(0x10000));  // no PSRAM: console mode
+#else
+    static uint8_t ram[0x10000];
+    s_backup = ram;
+#endif
+    if (s_backup) memset(s_backup, 0, 0x10000);
+}
+
+static void load_backup(const std::string &path) {
+    const Io::File file(path);
+    if (!s_backup || !file.isOpen()) return;
+    const int32_t n = file.read(0, 0x10000, reinterpret_cast<char *>(s_backup));
+    printf("NeoPico: backup RAM loaded from %s (%li bytes)\r\n", path.c_str(), (long) n);
+}
+
+static void save_backup(const std::string &path) {
+    if (!s_backup) return;
+    if (writeSaveFile(path, s_backup, 0x10000)) printf("NeoPico: backup RAM saved to %s\r\n", path.c_str());
+    else printf("NeoPico: could not save the backup RAM to %s\r\n", path.c_str());
+}
 static int s_disp_w, s_disp_h, s_out_w, s_crop;
 static uint8_t *s_nev;                  // game.nev in RAM (PSRAM on the Pico)
 
@@ -541,6 +565,18 @@ bool NeoPico::loadRom(const Io::File &file) {
     }
     getDisplay()->clear();
     getDisplay()->flip();
+    // arcade (MVS) mode, with a BIOS that runs on one (UniBIOS): its battery-backed RAM first, before
+    // the PSRAM caches take the rest
+#ifdef PICO_BUILD
+    // core 1 draws from a snapshot of the frame (~76 KB): allocated first, before the PSRAM areas
+    if (neo_set_split(split_wait, split_go)) {
+        printf("NeoPico::loadRom: out of memory (frame snapshot): heap %lu KB free, PSRAM largest block %lu KB\r\n",
+               (unsigned long) ((Utility::getTotalHeap() - Utility::getUsedHeap()) >> 10),
+               (unsigned long) (__psram_largest_free_block() >> 10));
+        return false;
+    }
+#endif
+    if (h->flags & NEO_FLAG_MVS_BIOS) backup_alloc();
     // a game too big for the flash comes with game.nev (PSRAM); a small one is all in game.neo
     bool split = false;
     for (const auto &sec: h->sec) split |= (sec.off & NEO_EXT) != 0;
@@ -568,16 +604,22 @@ bool NeoPico::loadRom(const Io::File &file) {
     s_out_w = s_disp_w >= NEO_W ? NEO_W : s_disp_w;
     s_crop = (NEO_W - s_out_w) / 2;
     neo_set_clip(s_crop, s_out_w);     // only the columns shown are drawn
+    // arcade mode (free play: START starts a game, no coins), unless the BIOS is a console one or there
+    // was no room for the backup RAM
+    if (s_backup && neo_set_mvs(s_backup, NEO_DIPS_FREE_PLAY) == 0) {
+        load_backup(m_sramPath);
+        printf("NeoPico: arcade (MVS) mode, free play\r\n");
+    } else {
+        s_backup = nullptr;
+        printf("NeoPico: console (AES) mode\r\n");
+    }
     neo_reset();
     printf("NeoPico: %s '%s'\r\n", h->name, h->title);
     if (resumeState()) load_state(m_savePath);
+    if (s_backup) s_save_watch.sync(s_backup, 0x10000);    // as loaded: nothing to write yet
 
     getDisplay()->clear();
 #ifdef PICO_BUILD
-    if (neo_set_split(split_wait, split_go)) {
-        printf("NeoPico::loadRom: out of memory (frame snapshot)\r\n");
-        return false;
-    }
     // the Z80's fixed program area (32 KB) in RAM: it runs all the time, and from flash/PSRAM its
     // fetches compete with the picture's for the XIP cache. Only with heap to spare (16 KB kept free).
     if (Utility::getTotalHeap() - Utility::getUsedHeap() >= 0x8000 + 0x4000) {
@@ -691,6 +733,7 @@ bool in_ram(NeoPico::loop)() {
     getDisplay()->flip();
     if (s_audio_frames) getAudio()->play(s_audio, s_audio_frames);
 #endif
+    if (s_backup && s_save_watch.poll(s_backup, 0x10000)) save_backup(m_sramPath);
     return true;
 }
 
@@ -701,5 +744,6 @@ void NeoPico::close() {
     io_flash_set_core1_pause(nullptr, nullptr);
     st7789_idle = nullptr;
 #endif
+    save_backup(m_sramPath);
     save_state(m_savePath);
 }

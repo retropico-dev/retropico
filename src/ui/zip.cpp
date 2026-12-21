@@ -97,7 +97,8 @@ namespace {
             return false;
         }
         ctx->outPos += static_cast<uint32_t>(n);
-        if (*ctx->callback) (*ctx->callback)(static_cast<uint8_t>(static_cast<uint64_t>(ctx->outPos) * 100 / ctx->outSize));
+        // 0-30 %: the flash erased up front (Io::prepareFlashFile)
+        if (*ctx->callback) (*ctx->callback)(static_cast<uint8_t>(30 + static_cast<uint64_t>(ctx->outPos) * 70 / ctx->outSize));
         return true;
     }
 }
@@ -119,12 +120,15 @@ bool retropico::zipExtract(const std::string &path, const ZipEntry &entry, const
 
     const Io::File out(dst, Io::File::OpenMode::Write);
     if (!out.isOpen()) return false;
-    // contiguous in flash: the cores map the rom in place
-    if (const auto r = f_expand(static_cast<FIL *>(out.getHandler()), entry.size, 0); r != FR_OK) {
-        printf("zipExtract: could not allocate %lu contiguous bytes in flash (FRESULT: %i)\r\n",
-               static_cast<unsigned long>(entry.size), r);
+    // contiguous in flash (the cores map the rom in place), erased up front
+    if (!Io::prepareFlashFile(out, entry.size, callback)) {
+        printf("zipExtract: could not allocate %lu contiguous bytes in flash\r\n",
+               static_cast<unsigned long>(entry.size));
         return false;
     }
+    struct WriteDone {
+        ~WriteDone() { Io::flashWriteDone(); }
+    } writeDone;
 
     Ctx ctx{&src, &out, data, data + entry.packedSize, 0, entry.size, &callback};
     const InflateIo io{zipRead, zipWrite, &ctx};
