@@ -48,6 +48,7 @@ namespace retropico {
         // auto-repeat
         uint16_t m_buttons_old = 0;
         p2d::Clock m_repeat_clock{};
+        p2d::Clock m_idle_clock{};      // since the last button: the flash's free space is erased when idle
     };
 }
 
