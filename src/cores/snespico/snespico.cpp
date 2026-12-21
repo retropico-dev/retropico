@@ -294,10 +294,12 @@ bool in_ram(SNESPico::loop)() {
         gsu_skips = sn.skip_render;
     }
     sn_run_frame();
+    if (!sn.skip_render) frameDrawn();      // pictures drawn (fps: frames emulated)
 #else
     sn_run_frame();
     if (getOverlay()->isVisible()) getOverlay()->onDraw({});
     getDisplay()->flip();
+    frameDrawn();
 #endif
 
     // paces the emulation on the audio output (blocks while the output buffers are full)

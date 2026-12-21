@@ -369,6 +369,7 @@ bool in_ram(KonPico::loop)() {
     if (!deadline) deadline = time_us_64() + frame_us;
     render = !(late && render);
     kon_run_frame(render, on_line);
+    if (render) frameDrawn();       // pictures drawn (fps: frames emulated)
     const uint64_t t = time_us_64();
     if (t < deadline) {
         busy_wait_until(from_us_since_boot(deadline));
@@ -384,6 +385,7 @@ bool in_ram(KonPico::loop)() {
     kon_run_frame(1, on_line);
     if (getOverlay()->isVisible()) getOverlay()->onDraw({});
     getDisplay()->flip();
+    frameDrawn();
     // EEPROM / NVRAM: written a few seconds after the game changed it (not only when quitting)
     {
         uint32_t size = 0;

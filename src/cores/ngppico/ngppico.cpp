@@ -316,10 +316,12 @@ bool in_ram(NGPPico::loop)() {
     if (lag_us > 100000) lag_us = 100000;
     ngp.skip_render = lag_us > frame_us / 2 && !ngp.skip_render;
     ngp_run_frame();
+    if (!ngp.skip_render) frameDrawn();     // pictures drawn (fps: frames emulated)
 #else
     ngp_run_frame();
     if (getOverlay()->isVisible()) getOverlay()->onDraw({});
     getDisplay()->flip();
+    frameDrawn();
 #endif
 
     // paces the emulation on the audio output (blocks while the output buffers are full)

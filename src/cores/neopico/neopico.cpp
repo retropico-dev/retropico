@@ -676,6 +676,7 @@ bool in_ram(NeoPico::loop)() {
     static uint64_t emu_us;
     const uint64_t e0 = time_us_64();
     neo_run_frame(render, nullptr);
+    if (render) frameDrawn();       // pictures drawn by core 1 (fps: frames emulated)
     const uint64_t t = time_us_64();
     emu_us += t - e0;
     static uint64_t wait_us, audio_us, loop_us, last_loop;
@@ -731,6 +732,7 @@ bool in_ram(NeoPico::loop)() {
     neo_run_frame(1, on_line);
     if (getOverlay()->isVisible()) getOverlay()->onDraw({});
     getDisplay()->flip();
+    frameDrawn();
     if (s_audio_frames) getAudio()->play(s_audio, s_audio_frames);
 #endif
     if (s_backup && s_save_watch.poll(s_backup, 0x10000)) save_backup(m_sramPath);

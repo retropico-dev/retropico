@@ -272,10 +272,12 @@ bool in_ram(LynxPico::loop)() {
     if (lag_us > 100000) lag_us = 100000;
     lynx.skip_render = lag_us > frame_us / 2 && !lynx.skip_render;
     lynx_run_frame();
+    if (!lynx.skip_render) frameDrawn();     // pictures drawn (fps: frames emulated)
 #else
     lynx_run_frame();
     if (getOverlay()->isVisible()) getOverlay()->onDraw({});
     getDisplay()->flip();
+    frameDrawn();
 #endif
 
     // paces the emulation on the audio output (blocks while the output buffers are full)

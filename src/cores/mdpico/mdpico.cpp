@@ -372,6 +372,7 @@ bool in_ram(MDPico::loop)() {
     if (lag_us > 100000) lag_us = 100000;
     md.skip_render = lag_us > frame_us / 2 && !md.skip_render;
     md_run_frame();
+    if (!md.skip_render) frameDrawn();     // pictures drawn (fps: frames emulated)
 #if SND_SHARED
     snd_drain();
 #endif
@@ -379,6 +380,7 @@ bool in_ram(MDPico::loop)() {
     md_run_frame();
     if (getOverlay()->isVisible()) getOverlay()->onDraw({});
     getDisplay()->flip();
+    frameDrawn();
 #endif
 
     // paces the emulation on the audio output (blocks while the output buffers are full)

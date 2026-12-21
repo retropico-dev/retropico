@@ -280,10 +280,12 @@ bool in_ram(GBPico::loop)() {
     if (lag_us > 100000) lag_us = 100000;
     gb.skip_render = lag_us > frame_us / 2 && !gb.skip_render;
     gb_run_frame();
+    if (!gb.skip_render) frameDrawn();     // pictures drawn (fps: frames emulated)
 #else
     gb_run_frame();
     if (getOverlay()->isVisible()) getOverlay()->onDraw({});
     getDisplay()->flip();
+    frameDrawn();
 #endif
 
     // paces the emulation on the audio output (blocks while the output buffers are full)

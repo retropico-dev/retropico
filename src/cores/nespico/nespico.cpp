@@ -273,10 +273,12 @@ bool in_ram(NESPico::loop)() {
     if (lag_us > 100000) lag_us = 100000;
     nes.skip_render = lag_us > frame_us / 2 && !nes.skip_render;
     nes_run_frame();
+    if (!nes.skip_render) frameDrawn();     // pictures drawn (fps: frames emulated)
 #else
     nes_run_frame();
     if (getOverlay()->isVisible()) getOverlay()->onDraw({});
     getDisplay()->flip();
+    frameDrawn();
 #endif
 
     // paces the emulation on the audio output (blocks while the output buffers are full)

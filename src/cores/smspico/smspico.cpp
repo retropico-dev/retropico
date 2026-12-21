@@ -303,10 +303,12 @@ bool in_ram(SMSPico::loop)() {
     if (lag_us > 100000) lag_us = 100000;
     sms.skip_render = lag_us > frame_us / 2 && !sms.skip_render;
     sms_run_frame();
+    if (!sms.skip_render) frameDrawn();     // pictures drawn (fps: frames emulated)
 #else
     sms_run_frame();
     if (getOverlay()->isVisible()) getOverlay()->onDraw({});
     getDisplay()->flip();
+    frameDrawn();
 #endif
 
     // paces the emulation on the audio output (blocks while the output buffers are full)

@@ -419,6 +419,7 @@ bool in_ram(CPSPico::loop)() {
     if (!deadline) deadline = time_us_64() + frame_us;
     render = !(late && render);
     cps_run_frame(render, on_line);
+    if (render) frameDrawn();       // pictures drawn (fps: frames emulated)
     const uint64_t t = time_us_64();
     if (t < deadline) {
         while (time_us_64() < deadline) snd_step();     // spare time: help with the sound
@@ -434,6 +435,7 @@ bool in_ram(CPSPico::loop)() {
     cps_run_frame(1, on_line);
     if (getOverlay()->isVisible()) getOverlay()->onDraw({});
     getDisplay()->flip();
+    frameDrawn();
     // EEPROM / NVRAM: written a few seconds after the game changed it (not only when quitting)
     {
         uint32_t size = 0;

@@ -286,10 +286,12 @@ bool in_ram(PCEPico::loop)() {
     if (lag_us > 100000) lag_us = 100000;
     pce.skip_render = lag_us > frame_us / 2 && !pce.skip_render;
     pce_run_frame();
+    if (!pce.skip_render) frameDrawn();     // pictures drawn (fps: frames emulated)
 #else
     pce_run_frame();
     if (getOverlay()->isVisible()) getOverlay()->onDraw({});
     getDisplay()->flip();
+    frameDrawn();
 #endif
 
     // paces the emulation on the audio output (blocks while the output buffers are full)

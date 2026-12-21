@@ -237,6 +237,7 @@ bool in_ram(TOKIPico::loop)() {
     if (!deadline) deadline = time_us_64() + frame_us;
     render = !(late && render);
     toki_run_frame(render, on_line);
+    if (render) frameDrawn();       // pictures drawn (fps: frames emulated)
     const uint64_t t = time_us_64();
     if (t < deadline) {
         late = false;
@@ -249,6 +250,7 @@ bool in_ram(TOKIPico::loop)() {
     toki_run_frame(1, on_line);
     if (getOverlay()->isVisible()) getOverlay()->onDraw({});
     getDisplay()->flip();
+    frameDrawn();
 #endif
 
     return true;
