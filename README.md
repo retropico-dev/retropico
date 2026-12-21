@@ -188,7 +188,8 @@ cores are then built too, in `build/sdcard/cores/` (see [Arcade](#arcade)).
 | `PICO_BOARD` | `waveshare_rp2040_plus_16mb` | pico-sdk board |
 | `PICO_DEBUG_UART` / `PICO_DEBUG_USB` | OFF | stdio for logs |
 | `PICO_PSRAM` | OFF | PSRAM support |
-| `PICO_DISPLAY_ROTATION` | 0 | LCD rotation |
+| `PICO_DISPLAY_WIDTH` / `PICO_DISPLAY_HEIGHT` | 240 / 240 | LCD size: 240x240, or 320x240 (`-DPICO_DISPLAY_WIDTH=320`, a 240x320 ST7789 in landscape). The UI uses the whole screen; each core centres its picture (Genesis, SNES, PC Engine, Neo Geo, CPS1, the Konami games and Toki show their full width instead of a 240 crop) |
+| `PICO_DISPLAY_ROTATION` | 0 (90 when wider than tall) | LCD rotation; use 270 if a 320x240 picture is upside down |
 
 The pins come from libpico2d: `PICO2D_PINOUT` picks the [pinout](#pinout) (`rp2040` or `rp2350`, by
 default from the chip), and any single pin can be changed with `-DGPIO_PIN_<NAME>=<gpio>` (`-1` = not

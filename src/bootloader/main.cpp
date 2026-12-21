@@ -12,9 +12,9 @@
 using namespace p2d;
 
 static Display::Settings ds{
-    .displaySize = {240, 240}, // real display size (hardware size)
-    .renderSize = {240, 240}, // rendering size (framebuffer size)
-    .renderBounds = {0, 0, 240, 240}, // rendering bounds, used for scaling (if renderSize != renderBounds.w/h)
+    .displaySize = {DISPLAY_WIDTH, DISPLAY_HEIGHT}, // real display size (hardware size, PICO_DISPLAY_WIDTH/HEIGHT)
+    .renderSize = {DISPLAY_WIDTH, DISPLAY_HEIGHT}, // rendering size (framebuffer size)
+    .renderBounds = {0, 0, DISPLAY_WIDTH, DISPLAY_HEIGHT}, // rendering bounds, used for scaling (if renderSize != renderBounds.w/h)
     .bufferingMode = Display::Buffering::Double,
     .format = Display::Format::RGB565
 };

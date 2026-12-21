@@ -24,9 +24,9 @@ using namespace p2d;
 using namespace retropico;
 
 static Display::Settings ds{
-    .displaySize = {240, 240},
-    .renderSize = {120, 120},
-    .renderBounds = {0, 0, 240, 240},
+    .displaySize = {DISPLAY_WIDTH, DISPLAY_HEIGHT},         // PICO_DISPLAY_WIDTH / HEIGHT (libpico2d)
+    .renderSize = {DISPLAY_WIDTH / 2, DISPLAY_HEIGHT / 2},  // drawn at half size, scaled 2x
+    .renderBounds = {0, 0, DISPLAY_WIDTH, DISPLAY_HEIGHT},
     .bufferingMode = Display::Buffering::Double,
     .format = Display::Format::RGB565
 };

@@ -109,7 +109,7 @@ Filer::Filer(const Utility::Vec2i &pos, const Utility::Vec2i &size) : Widget(pos
 
     //
     p_no_rom_text = new Text((int16_t) (size.x / 2), (int16_t) (size.y / 2),
-                             "! NO ROM FOUND !\r\n\r\n    CHECK SDCARD");
+                             "! NO ROM FOUND !\r\n\r\n  CHECK SDCARD");
     p_no_rom_text->setColor(Red);
     p_no_rom_text->setOrigin(Origin::Center);
     p_no_rom_text->setVisibility(Visibility::Hidden);
