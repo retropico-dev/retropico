@@ -37,6 +37,11 @@ if (NOT PLATFORM_LINUX)
 endif ()
 
 function(retropico_setup_ld target script)
+    if (NOT script MATCHES "memmap_flashloader.ld$")
+        # bank images: a debugger start boots this image, not the last game (debug_entry.S)
+        target_sources(${target} PRIVATE "${CMAKE_SOURCE_DIR}/src/bootloader/debug_entry.S")
+        target_link_options(${target} PRIVATE "-Wl,-e,retropico_debug_entry")
+    endif ()
     configure_file("${CMAKE_SOURCE_DIR}/src/bootloader/${RETROPICO_MEMMAP_DEFINES}"
             "${CMAKE_CURRENT_BINARY_DIR}/memmap_defines.ld" COPYONLY)
 

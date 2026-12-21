@@ -95,7 +95,7 @@ int startMainApplication() {
         // (any of our magics: update request, or a "boot the ui / a core" request)
         const uint32_t s = watchdog_hw->scratch[0];
         if (s == FLASH_MAGIC1 || s == ~FLASH_MAGIC1
-            || (s >= FLASH_MAGIC_UI && s <= FLASH_MAGIC_ARCADE) || (~s >= FLASH_MAGIC_UI && ~s <= FLASH_MAGIC_ARCADE)) {
+            || (s >= FLASH_MAGIC_UI && s <= FLASH_MAGIC_DEBUG) || (~s >= FLASH_MAGIC_UI && ~s <= FLASH_MAGIC_DEBUG)) {
             watchdog_hw->scratch[0] = 0;
         }
 
@@ -256,6 +256,12 @@ int main(void) {
     // first check for UI magic to not enter a boot loop if rom doesn't work
     if (scratch == FLASH_MAGIC_UI) {
         sAppStartOffset = XIP_BASE + (uint32_t) &__UI_START;
+    } else if (scratch == FLASH_MAGIC_DEBUG && image >= XIP_BASE + APP_VECTORS + 0x1000
+               && image < XIP_BASE + PICO_FLASH_SIZE_BYTES && ((image - APP_VECTORS) & 0xfff) == 0
+               && app_image_valid(image - APP_VECTORS, image - APP_VECTORS)) {
+        // a debugger loaded and started this image (debug_entry.S): boot it, not the last game
+        sAppStartOffset = image - APP_VECTORS;
+        printf("BL: debugger start\r\n");
     } else {
         sAppStartOffset = get_core_offset();
     }

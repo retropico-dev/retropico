@@ -33,7 +33,8 @@ if (NOT PLATFORM_LINUX)
 endif ()
 
 # test rom (debug builds load res:/romfs/rom.bin; put a .nes file there)
-if (CMAKE_BUILD_TYPE STREQUAL "Debug" AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/romfs/rom.bin")
+# only without the bootloader (a core debugged alone with a probe): with it, the ui picks the game
+if (CMAKE_BUILD_TYPE STREQUAL "Debug" AND NOT PICO_USE_BOOTLOADER AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/romfs/rom.bin")
     target_add_resources(${PROJECT_NAME} "romfs/rom.bin")
 endif ()
 

@@ -34,10 +34,11 @@ int main() {
     const auto core = new MBCore(ds);
 
     // retrieve rom from flash
-    // the rom the ui copied to flash; debug builds with a rom embedded in the firmware
-    // (romfs/rom.bin, see the cores' CMakeLists.txt) run that one instead
+    // the rom the ui copied to flash; a debug build without the bootloader (a core run alone with a
+    // probe) with a rom embedded in the firmware (romfs/rom.bin, see the cores' CMakeLists.txt) runs
+    // that one instead. With the bootloader, the game is always the one picked in the ui.
     std::string path;
-#ifndef NDEBUG
+#if !defined(NDEBUG) && !defined(PICO_USE_BOOTLOADER)
     if (Io::fileExists("res:/romfs/rom.bin")) path = "res:/romfs/rom.bin";
 #endif
     if (path.empty()) {

@@ -30,6 +30,8 @@ static const uint32_t FLASH_MAGIC_PCE = 0xc5ae52a7;
 static const uint32_t FLASH_MAGIC_NGP = 0xc5ae52a8;
 static const uint32_t FLASH_MAGIC_LYNX = 0xc5ae52a9;
 static const uint32_t FLASH_MAGIC_ARCADE = 0xc5ae52aa;
+// set by debug_entry.S when a debugger starts an image: scratch 1 = its vector table
+static const uint32_t FLASH_MAGIC_DEBUG = 0xc5ae52ab;
 
 static const uint32_t FLASH_APP_UPDATED = 0xe3fa4ef2; // app has been updated
 
