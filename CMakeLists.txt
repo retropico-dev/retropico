@@ -124,4 +124,28 @@ if (PICO_USE_BOOTLOADER)
     if (_arcade_targets)
         add_dependencies(retropico ${_arcade_targets})
     endif ()
+
+    # release package (build/release/retropico-<version>-<chip>-<board>-<display>[.zip]): the uf2 and
+    # the SD card folders (roms/, saves/, bios/, and cores/ with the arcade cores)
+    if (NOT PLATFORM_LINUX)
+        set(_systems nes gb sms gg md pce ngp lynx)
+        if (RETROPICO_SNES)
+            list(APPEND _systems snes)
+        endif ()
+        if (RETROPICO_ARCADE)
+            list(APPEND _systems arcade)
+        endif ()
+        string(REPLACE ";" "," _systems_arg "${_systems}")
+        string(REGEX REPLACE "-.*" "" _chip "${PICO_PLATFORM}")    # rp2350-arm-s -> rp2350
+        add_custom_target(release
+                COMMAND ${CMAKE_COMMAND}
+                -DOUT_DIR=${CMAKE_BINARY_DIR}/release -DSOURCE_DIR=${CMAKE_SOURCE_DIR}
+                -DBUILD_DIR=${CMAKE_BINARY_DIR} -DPLATFORM=${_chip} -DBOARD=${PICO_BOARD}
+                -DDISPLAY=${PICO_DISPLAY_WIDTH}x${PICO_DISPLAY_HEIGHT} "-DSYSTEMS=${_systems_arg}"
+                -DARCADE=${RETROPICO_ARCADE}
+                -P ${CMAKE_SOURCE_DIR}/cmake/release.cmake
+                DEPENDS retropico
+                COMMENT "release package"
+                VERBATIM)
+    endif ()
 endif ()

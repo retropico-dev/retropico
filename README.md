@@ -195,6 +195,15 @@ The pins come from libpico2d: `PICO2D_PINOUT` picks the [pinout](#pinout) (`rp20
 default from the chip), and any single pin can be changed with `-DGPIO_PIN_<NAME>=<gpio>` (`-1` = not
 connected), for example `-DGPIO_PIN_LCD_BL=13`. The bootloader uses the same pins.
 
+**Release package:** `cmake --build build --target release` builds everything, then writes
+`build/release/retropico-<version>-<chip>-<board>-<display>.zip`: `retropico.uf2`, plus an `sdcard`
+folder to copy to the card (empty `roms/<system>`, `saves/<system>` and `bios` folders, and `cores`
+with the arcade cores on RP2350) and a short `README.txt`. The version is `git describe` of the
+sources. The GitHub workflow `.github/workflows/release.yml` builds it for an RP2040 board
+(Waveshare RP2040-Plus 16 MB, 240x240) and an RP2350 board (Pimoroni Pico Plus 2, 320x240): run it from
+the Actions tab, or push a `v*` tag to publish a GitHub release with both zips. Private core
+repositories need a `SUBMODULES_TOKEN` secret (a token that can read them).
+
 **Linux** (SDL2, for development):
 
 ```
