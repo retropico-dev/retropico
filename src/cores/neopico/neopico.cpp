@@ -36,6 +36,7 @@ extern "C" {
 }
 
 #ifdef PICO_BUILD
+#include "hardware/structs/xip_ctrl.h"
 #include "pico/multicore.h"
 #include "hardware/sync.h"
 #include "st7789.h"
@@ -230,14 +231,19 @@ static volatile bool s_core1_run;
 static volatile uint32_t s_core1_video_us, s_core1_frames;  // stats: core 1 time per drawn picture
 static uint16_t __attribute__((aligned(4))) s_lcd_line[2][NEO_W];
 
+static uint32_t s_wait_snd_us, s_wait_vid_us;   // stats: core 0 waiting for core 1
+
 static void in_ram(split_wait)(int what) {
+    const uint32_t w0 = time_us_32();
     if (what == NEO_SPLIT_SOUND) {
         while (s_snd_pending) __wfe();
+        s_wait_snd_us += time_us_32() - w0;
         if (s_nev_file) adpcm_service(3000);     // core 1 isn't synthesizing: lines may move
     } else {
         while (s_vid_pending) {
             __wfe();
         }
+        s_wait_vid_us += time_us_32() - w0;
         s_spr_frame++;          // a new picture: its scan follows (spr_need)
     }
 }
@@ -572,6 +578,16 @@ bool NeoPico::loadRom(const Io::File &file) {
         printf("NeoPico::loadRom: out of memory (frame snapshot)\r\n");
         return false;
     }
+    // the Z80's fixed program area (32 KB) in RAM: it runs all the time, and from flash/PSRAM its
+    // fetches compete with the picture's for the XIP cache. Only with heap to spare (16 KB kept free).
+    if (Utility::getTotalHeap() - Utility::getUsedHeap() >= 0x8000 + 0x4000) {
+        static uint8_t *z80_fixed;
+        if (!z80_fixed) z80_fixed = static_cast<uint8_t *>(malloc(0x8000));
+        if (z80_fixed) {
+            neo_set_z80_fixed(z80_fixed);
+            printf("NeoPico: Z80 program (32 KB) runs from RAM\r\n");
+        }
+    }
     getDisplay()->flush();
     st7789_idle = lcd_idle;
     s_snd_pending = s_vid_pending = 0;
@@ -652,6 +668,14 @@ bool in_ram(NeoPico::loop)() {
         printf("NeoPico: frame loop %.2f ms: emulation %.2f, pacing wait %.2f, audio out %.2f, other %.2f\r\n",
                (double) loop_us / 600000.0, (double) emu_us / 600000.0, (double) wait_us / 600000.0,
                (double) audio_us / 600000.0, (double) (loop_us - emu_us - wait_us - audio_us) / 600000.0);
+        const uint32_t hit = xip_ctrl_hw->ctr_hit, acc = xip_ctrl_hw->ctr_acc;
+        printf("NeoPico: core 0 waits for core 1: sound %.2f ms/frame, picture %.2f ms/frame; "
+               "flash/PSRAM cache hits %.2f%% (%.1f misses/frame)\r\n",
+               (double) s_wait_snd_us / 600000.0, (double) s_wait_vid_us / 600000.0,
+               acc ? 100.0 * hit / acc : 0.0, (double) (acc - hit) / 600.0);
+        xip_ctrl_hw->ctr_hit = 0;
+        xip_ctrl_hw->ctr_acc = 0;
+        s_wait_snd_us = s_wait_vid_us = 0;
         loop_us = wait_us = audio_us = 0;
         emu_us = 0;
         s_core1_video_us = s_core1_frames = 0;
