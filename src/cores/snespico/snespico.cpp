@@ -106,6 +106,43 @@ static void in_ram(lcd_idle)() { gsu_slice_n(256); }
 
 static void in_ram(pipe_wake)() { __sev(); }
 
+// The CPU looks at the Super FX (or a line ends with its IRQ enabled) and core 1 hasn't brought it to
+// the CPU's time yet: wait for it. Without this the game sees a slower chip than the real one, misses
+// its own deadline and runs in slow motion, at 60 fps: a wait loop goes through emulated time several
+// times faster than real time. Core 0 draws queued lines meanwhile, and core 1 puts the Super FX
+// first. The wait is limited to the time the frame can spare, so that the audio never runs dry.
+static volatile bool s_gsu_wait;
+static uint32_t s_frame_t;              // start of this frame (us)
+static int32_t s_frame_spare;           // time it may take at most, less what the rest of it needs
+static uint32_t s_gsu_wait_us, s_gsu_gave_up;
+static uint32_t s_frame_wait_us;        // waited in this frame
+static int32_t s_core0_us = 14000;      // emulation of a frame, these waits not included (measured, averaged)
+
+static inline bool gsu_behind() {
+    return __atomic_load_n(&gsu.g, __ATOMIC_ACQUIRE) &&
+           (int32_t) (gsu_cpu_clk - __atomic_load_n(&gsu.clk, __ATOMIC_ACQUIRE)) > 0;
+}
+
+static void in_ram(gsu_catch_up)() {
+    sn_gsu_late = 0;
+    if (!gsu_behind() || !s_core1_run) return;
+    const uint32_t t = time_us_32();
+    const int32_t spare = s_frame_spare + s_core0_us * (int32_t) sn.line / (int32_t) sn.lines;
+    if ((int32_t) (t - s_frame_t) > spare) {
+        s_gsu_gave_up++;
+        sn_gsu_late = 1;
+        return;
+    }
+    s_gsu_wait = true;
+    while (gsu_behind() && (int32_t) (time_us_32() - s_frame_t) <= spare)
+        if (!ppu_pipe_help()) tight_loop_contents();
+    s_gsu_wait = false;
+    sn_gsu_late = gsu_behind();
+    const uint32_t w = time_us_32() - t;
+    s_gsu_wait_us += w;
+    s_frame_wait_us += w;
+}
+
 static void in_ram(pipe_wait)() {
     const uint32_t t = time_us_32();
     __wfe();
@@ -129,7 +166,10 @@ static void in_ram(core1_main)() {
 #endif
     while (s_core1_run) {
         const uint32_t t = time_us_32();
-        if (ppu_pipe_step()) {
+        if (s_gsu_wait) {       // core 0 waits for the Super FX (and draws): only send its lines
+            gsu_slice();
+            ppu_pipe_send();
+        } else if (ppu_pipe_step()) {
             if (sn.superfx) s_line_us += time_us_32() - t;
         } else if (!gsu_slice() && !sn.superfx) __wfe();
     }
@@ -258,8 +298,7 @@ bool SNESPico::loadRom(const Io::File &file) {
     const auto rom = reinterpret_cast<const uint8_t *>(file.getPtr());
 #ifdef PICO_BUILD
     sn_gsu_async = 1;   // a Super FX runs on core 1
-    // no catch-up (sn_gsu_catch_up): waiting for the GSU on core 0 cost more than it gained. The
-    // GSU runs ahead on core 1; if it lags, the game just sees it busy a little longer.
+    // GSU runs ahead on core 1 when it can; core 0 waits for it within limits (gsu_catch_up)
 #ifdef GPIO_PIN_PSRAM_CS
     // a Super FX cartridge's RAM in SRAM: malloc() keeps a reserve and would put it in PSRAM, where
     // every GSU pixel and RAM access goes over QSPI through the cache the cartridge ROM uses
@@ -273,6 +312,7 @@ bool SNESPico::loadRom(const Io::File &file) {
     }
 #ifdef PICO_BUILD
     if (sn.superfx) st7789_idle = lcd_idle;
+    sn_gsu_catch_up = sn.superfx ? gsu_catch_up : nullptr;
 #ifdef RETROPICO_SNES_STATS
     if (sn.superfx) {
         // core 0's own cycle counter (DWT is per core): the emulation breakdown in the Super FX stats
@@ -355,8 +395,15 @@ bool in_ram(SNESPico::loop)() {
     sn.skip_render = frameskip() && ((gsu_late && skips < 1) || (late && skips < 3));
     skips = sn.skip_render ? skips + 1 : 0;
     const uint32_t e0 = time_us_32();
+    // time for Super FX waits: up to real time plus 4 ms (the audio queue holds ~70 ms), less any lag
+    s_frame_t = e0;
+    s_frame_spare = frame_us + 4000 - s_core0_us - (lag_us > 0 ? lag_us : 0);
     sn_run_frame();
-    s_emu_us += time_us_32() - e0;
+    const uint32_t emu = time_us_32() - e0;
+    s_emu_us += emu;
+    s_core0_us += ((int32_t) (emu - s_frame_wait_us) - s_core0_us) / 8;
+    if (s_core0_us > frame_us) s_core0_us = frame_us;
+    s_frame_wait_us = 0;
     if (!sn.skip_render) frameDrawn();      // pictures drawn (fps: frames emulated)
 #else
     sn_run_frame();
@@ -399,6 +446,10 @@ bool in_ram(SNESPico::loop)() {
                    s_gsu_us[1] / 1000.0f / frames, s_gsu_us[0] / 1000.0f / frames,
                    gsu.g ? (long) ((int32_t) (gsu_cpu_clk - gsu.clk) / 21) : 0L,
                    s_emu_us / 1000.0f / frames, s_wait_us / 1000.0f / frames);
+            // gave up: the game saw a slower Super FX than the real one (slow motion)
+            printf("SNESPico: super fx waits %.2f ms/frame, gave up %lu times\r\n",
+                   s_gsu_wait_us / 1000.0f / frames, (unsigned long) s_gsu_gave_up);
+            s_gsu_wait_us = s_gsu_gave_up = 0;
             if (drawn) {
                 const float k = 1000.0f / (float) clock_get_hz(clk_sys) / (float) drawn;
                 printf("SNESPico: per drawn frame: core 1 lines %.2f ms (setup+windows %.2f, BGs %.2f, sprites %.2f, "
