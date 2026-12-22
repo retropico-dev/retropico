@@ -56,12 +56,14 @@ linked at its own flash offset. Only one of them runs at a time; switching is a 
    and reboots.
 3. **Core:** the system firmware maps the rom straight from flash (XIP, no copy in RAM: RAM is kept for
    the emulator), loads its battery save and its save state from the SD card, and resumes the game where
-   it was left. **START + SELECT** writes the save state and reboots into the UI.
+   it was left. **START + SELECT** opens the in-game menu (state slots, auto load state, frameskip, fps,
+   volume); QUIT GAME there writes the save state and reboots into the UI.
 
 **Saves** (`sd:/saves/<system>/`): the battery save (`.srm`, the game's own save) and a save state of the
 last session (`.sav`). The battery save is also written while playing, a few seconds after the game saved,
 so switching the console off without quitting keeps it; the save state is written when quitting. A
-"new game" (START in the UI) skips the save state once.
+"new game" (START in the UI) skips the save state once; AUTO LOAD STATE = OFF (UI settings or in-game
+menu) always skips it.
 
 **PAL / NTSC:** Mega Drive and Super Nintendo games say it in their header; NES and Master System games go
 by their file name (No-Intro / GoodTools region tags: `(Europe)`, `(France)`, `(Europe, Australia)`,

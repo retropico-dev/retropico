@@ -15,6 +15,10 @@ Core::Core(const Display::Settings &displaySettings, const Core::Type &core) : P
     p_config = new Config();
     p_audio->setVolume(p_config->getVolume());
 
+    // resume the state saved on exit, if the settings allow it (also when the core is started directly,
+    // by the debugger)
+    m_resume = p_config->getAutoLoadState();
+
     // "new game" (START in the ui): this launch does not resume the saved state. Cleared now (before
     // the core runs anything on core 1), so the next launch resumes again.
     if (p_config->getNewGame()) {
@@ -62,7 +66,7 @@ bool Core::loop() {
 // picture straight to the LCD, redrawn only when something changes.
 
 namespace {
-    enum MenuItem { Resume, SaveState, LoadState, Frameskip, ShowFps, Volume, Quit, MenuCount };
+    enum MenuItem { Resume, SaveState, LoadState, AutoLoad, Frameskip, ShowFps, Volume, Quit, MenuCount };
 }
 
 static const char *menuLabel(int item) {
@@ -70,6 +74,7 @@ static const char *menuLabel(int item) {
         case Resume: return "RESUME";
         case SaveState: return "SAVE STATE";
         case LoadState: return "LOAD STATE";
+        case AutoLoad: return "AUTO LOAD STATE";
         case Frameskip: return "FRAMESKIP";
         case ShowFps: return "SHOW FPS";
         case Volume: return "VOLUME";
@@ -104,6 +109,7 @@ bool Core::gameMenu() {
                 if (item == LoadState && !Io::fileExists(getStatePath(slot))) v += " -";
                 return v;
             }
+            case AutoLoad: return p_config->getAutoLoadState() ? "ON" : "OFF";
             case Frameskip: return m_frameskip ? "AUTO" : "OFF";
             case ShowFps: return p_config->getShowFps() ? "ON" : "OFF";
             case Volume: return std::to_string(p_audio->getVolume()) + "%";
@@ -181,6 +187,8 @@ bool Core::gameMenu() {
             if (index == SaveState || index == LoadState) {
                 slot = (slot + dir + 4) % 4;
                 p_config->setStateSlot((uint8_t) slot);
+            } else if (index == AutoLoad) {
+                p_config->setAutoLoadState(!p_config->getAutoLoadState());
             } else if (index == Frameskip) {
                 m_frameskip = !m_frameskip;
                 p_config->setFrameskip(m_frameskip);
@@ -207,6 +215,8 @@ bool Core::gameMenu() {
                 } else {
                     status = "NO STATE IN THIS SLOT";
                 }
+            } else if (index == AutoLoad) {
+                p_config->setAutoLoadState(!p_config->getAutoLoadState());
             } else if (index == Frameskip || index == ShowFps) {
                 if (index == Frameskip) {
                     m_frameskip = !m_frameskip;

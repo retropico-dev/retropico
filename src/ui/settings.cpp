@@ -39,7 +39,7 @@ Settings::Settings(const Utility::Vec2i &pos, const Utility::Vec2i &size) : Widg
 const char *Settings::label(Item item) {
     switch (item) {
         case Volume: return "VOLUME";
-        case AutoLoad: return "RESUME GAMES";
+        case AutoLoad: return "AUTO LOAD STATE";
         case Frameskip: return "FRAMESKIP";
         case ShowFps: return "SHOW FPS";
         case NeoMode: return "NEO GEO MODE";
@@ -53,7 +53,7 @@ const char *Settings::label(Item item) {
 const char *Settings::help(Item item) {
     switch (item) {
         case Volume: return "Sound volume (also the volume keys)";
-        case AutoLoad: return "A continues where you left a game";
+        case AutoLoad: return "Continue where you left a game";
         case Frameskip: return "Skip frames when a game runs slow";
         case ShowFps: return "Frames per second, in game";
         case NeoMode: return "Arcade: free play, UniBIOS menus";
@@ -95,7 +95,7 @@ std::string Settings::value(Item item) {
 const char *Settings::shortLabel(Item item) {
     switch (item) {
         case Volume: return "VOLUME";
-        case AutoLoad: return "RESUME";
+        case AutoLoad: return "AUTO LOAD";
         case Frameskip: return "FRAMESKIP";
         case ShowFps: return "SHOW FPS";
         case NeoMode: return "NEO GEO";
