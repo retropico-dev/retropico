@@ -30,8 +30,13 @@ static int32_t lag_us;
 using namespace retropico;
 using namespace p2d;
 
+#if defined(PICO_RP2040) && PICO_RP2040
+#define MD_AUDIO_RATE 32000         // the core synthesizes at 26.6 kHz there
+#define MD_AUDIO_MAX_FRAMES 704     // per emulated frame (~534, 640 in PAL games)
+#else
 #define MD_AUDIO_RATE 48000
 #define MD_AUDIO_MAX_FRAMES 1024    // per emulated frame (~800 at 48 kHz)
+#endif
 
 static MDPico *s_core;
 static SaveWatch s_save_watch;
@@ -62,7 +67,7 @@ static inline void line_window(int width, int *crop, int *w) {
 // RP2350: core 0 has plenty of time, sound is synthesized inline.
 #if PICO_RP2040
 #define SND_SHARED 1
-#define SND_RING 2048       // words, power of 2
+#define SND_RING 1024       // words, power of 2
 static uint32_t s_snd_ring[SND_RING];
 static volatile uint32_t s_snd_write, s_snd_read;
 static spin_lock_t *s_snd_lock;
@@ -132,11 +137,16 @@ static void in_ram(snd_drain)() {
 }
 #endif
 
-static void in_ram(push_line)(const vdp_line_state_t *st) {
+// the core fills the next free slot of the queue, then hands it over
+static vdp_line_state_t *in_ram(line_slot)() {
     while (s_q_write - s_q_read >= QUEUE_LEN) {
         if (!SND_SHARED || !snd_service()) tight_loop_contents();
     }
-    s_queue[s_q_write % QUEUE_LEN] = *st;
+    return &s_queue[s_q_write % QUEUE_LEN];
+}
+
+static void in_ram(push_line)(const vdp_line_state_t *st) {
+    (void) st;      // the slot
     __dmb();
     s_q_write = s_q_write + 1;
     __sev();
@@ -213,6 +223,7 @@ static const md_video_t s_video = {
     .line = nullptr,
     .line_state = push_line,
     .vblank = wait_frame_rendered,
+    .line_slot = line_slot,
 };
 #else
 static void on_line(int line, const uint16_t *pixels, int width) {
@@ -227,6 +238,7 @@ static const md_video_t s_video = {
     .line = on_line,
     .line_state = nullptr,
     .vblank = nullptr,
+    .line_slot = nullptr,
 };
 #endif
 
@@ -245,6 +257,7 @@ MDPico::MDPico(const Display::Settings &displaySettings) : Core(displaySettings,
     s_disp_w = displaySettings.displaySize.x;
     s_disp_h = displaySettings.displaySize.y;
     getAudio()->setup(MD_AUDIO_RATE, MD_AUDIO_MAX_FRAMES);
+    getAudio()->setGain(5.0f);     // about the same loudness as the other cores
 }
 
 // ---- save states: streamed block by block from/to the file (no ~140 KB buffer) ----

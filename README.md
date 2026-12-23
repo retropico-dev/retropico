@@ -30,7 +30,7 @@ Each system is its own emulator, written for the RP2040 / RP2350 and kept in its
 | NES / Famicom | [nespico](https://github.com/retropico-dev/retropico-nes) | ✓ | ✓ | common mappers |
 | Game Boy / Game Boy Color | [gbpico](https://github.com/retropico-dev/retropico-gb) | ✓ | ✓ | MBC1/2/3 (+RTC)/5 |
 | Master System / Game Gear | [smspico](https://github.com/retropico-dev/retropico-sms) | ✓ | ✓ | |
-| Mega Drive / Genesis | [mdpico](https://github.com/retropico-dev/retropico-md) | | ✓ | needs more RAM than the RP2040 has |
+| Mega Drive / Genesis | [mdpico](https://github.com/retropico-dev/retropico-md) | ✓ | ✓ | |
 | PC Engine / TurboGrafx-16 | [pcepico](https://github.com/retropico-dev/retropico-pce) | ✓ | ✓ | HuCard |
 | Neo Geo Pocket / Color | [ngppico](https://github.com/retropico-dev/retropico-ngp) | ✓ | ✓ | needs the BIOS |
 | Atari Lynx | [lynxpico](https://github.com/retropico-dev/retropico-lynx) | ✓ | ✓ | needs the boot ROM |
@@ -103,7 +103,7 @@ to link. The FatFs offset is passed to libpico2d (`PICO2D_FLASH_OFFSET_FATFS`) b
 | `0x078000` | 224 KB | NES core | `0x0b0000` |
 | `0x0b0000` | 192 KB | Game Boy core | `0x170000` |
 | `0x0e0000` | 192 KB | Master System / Game Gear core | `0x1f0000` |
-| `0x110000` | 384 KB | Mega Drive core (RP2350 only) | `0x270000` |
+| `0x110000` | 384 KB | Mega Drive core | `0x270000` |
 | `0x170000` | 384 KB | SNES core (RP2350 only) | `0x370000` |
 | `0x1d0000` | 224 KB | PC Engine core | `0x470000` |
 | `0x208000` | 256 KB | Neo Geo Pocket core | `0x4f0000` |

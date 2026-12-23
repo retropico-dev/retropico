@@ -223,6 +223,7 @@ SNESPico::SNESPico(const Display::Settings &displaySettings) : Core(displaySetti
     // a busy game (Yoshi's Island) runs both cores near full. Still leaves room for a Super FX
     // cartridge's 32 KB of RAM (~25 KB of heap free with it).
     getAudio()->setup(SNES_AUDIO_RATE, 384, 2, 6);
+    getAudio()->setGain(1.5f);     // about the same loudness as the other cores
 }
 
 // ---- battery SRAM (.srm: raw bytes, like other emulators) ----

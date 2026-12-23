@@ -585,6 +585,7 @@ NeoPico::NeoPico(const Display::Settings &displaySettings) : Core(displaySetting
     s_disp_h = displaySettings.displaySize.y;
     // 6 buffers (48 ms): while frames are skipped, core 1 synthesizes two frames of sound at once
     getAudio()->setup(NEO_RATE, 256, 2, 6);
+    getAudio()->setGain(1.25f);     // about the same loudness as the other cores
 }
 
 // ---- save states: streamed block by block from/to the file ----

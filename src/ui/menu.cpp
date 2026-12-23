@@ -10,7 +10,7 @@
 using namespace p2d;
 using namespace retropico;
 
-// one line per system, in alphabetical order (no GENESIS, SUPER NES and ARCADE on the RP2040), then SETTINGS
+// one line per system, in alphabetical order (no SUPER NES and ARCADE on the RP2040), then SETTINGS
 static const struct {
     Core::Type core;
     const char *icon;
@@ -22,9 +22,7 @@ static const struct {
     {Core::Lynx, "res:/romfs/lynx.bmp", "ATARI LYNX"},
     {Core::Gb, "res:/romfs/gameboy.bmp", "GAME BOY"},
     {Core::Gg, "res:/romfs/gamegear.bmp", "GAME GEAR"},
-#if RETROPICO_HAS_MD
     {Core::Genesis, "res:/romfs/megadrive.bmp", "GENESIS"},
-#endif
     {Core::Sms, "res:/romfs/sms.bmp", "MASTER SYSTEM"},
     {Core::Ngp, "res:/romfs/ngp.bmp", "NEOGEO POCKET"},
     {Core::Nes, "res:/romfs/nes.bmp", "NES"},

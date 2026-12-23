@@ -158,6 +158,7 @@ PCEPico::PCEPico(const Display::Settings &displaySettings) : Core(displaySetting
     s_disp_w = displaySettings.displaySize.x;
     s_disp_h = displaySettings.displaySize.y;
     getAudio()->setup(PCE_AUDIO_RATE, PCE_AUDIO_MAX_FRAMES);
+    getAudio()->setGain(3.5f);     // about the same loudness as the other cores
 }
 
 // ---- save states: streamed block by block from/to the file ----

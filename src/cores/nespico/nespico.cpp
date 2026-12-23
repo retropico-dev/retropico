@@ -144,6 +144,7 @@ NESPico::NESPico(const Display::Settings &displaySettings) : Core(displaySetting
     s_line_w = NES_W < s_disp_w ? NES_W : s_disp_w;
     s_crop = (NES_W - s_line_w) / 2;
     getAudio()->setup(NES_AUDIO_RATE, NES_AUDIO_MAX_FRAMES);
+    getAudio()->setGain(1.75f);     // about the same loudness as the other cores
 }
 
 // ---- battery RAM (.srm: raw bytes, like other emulators) ----

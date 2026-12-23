@@ -151,6 +151,7 @@ NGPPico::NGPPico(const Display::Settings &displaySettings) : Core(displaySetting
     s_disp_w = displaySettings.displaySize.x;
     s_disp_h = displaySettings.displaySize.y;
     getAudio()->setup(NGP_AUDIO_RATE, NGP_AUDIO_MAX_FRAMES);
+    getAudio()->setGain(5.0f);     // about the same loudness as the other cores
 }
 
 // ---- battery RAM (.srm: raw bytes, like other emulators) ----

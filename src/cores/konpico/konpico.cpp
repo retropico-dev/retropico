@@ -275,6 +275,7 @@ KonPico::KonPico(const Display::Settings &displaySettings) : Core(displaySetting
     s_disp_h = displaySettings.displaySize.y;
     // 4 output buffers of 256 frames (32 ms queued): the pool stays at 4 KB of the little RAM left
     getAudio()->setup(KON_AUDIO_RATE, 256);
+    getAudio()->setGain(1.75f);     // about the same loudness as the other cores
 }
 
 // ---- save states: streamed block by block from/to the file ----

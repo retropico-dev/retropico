@@ -173,6 +173,7 @@ SMSPico::SMSPico(const Display::Settings &displaySettings) : Core(displaySetting
     s_disp_w = displaySettings.displaySize.x;
     s_disp_h = displaySettings.displaySize.y;
     getAudio()->setup(SMS_AUDIO_RATE, SMS_AUDIO_MAX_FRAMES);
+    getAudio()->setGain(4.5f);     // about the same loudness as the other cores
 }
 
 // ---- battery RAM (.srm: raw bytes, like other emulators) ----

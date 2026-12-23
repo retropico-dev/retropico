@@ -454,6 +454,7 @@ CPSPico::CPSPico(const Display::Settings &displaySettings) : Core(displaySetting
     // 4 output buffers of 256 frames (32 ms queued): the pool stays at 4 KB of the little RAM left
     getAudio()->setup(CPS_AUDIO_RATE, 256);
 #endif
+    getAudio()->setGain(1.5f);     // about the same loudness as the other cores
 }
 
 // ---- save states: streamed block by block from/to the file ----
