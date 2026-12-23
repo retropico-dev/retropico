@@ -50,6 +50,16 @@ namespace retropico {
         // progress bar, 0..100 (or -1: indeterminate, animated)
         static void progress(int16_t x, int16_t y, int16_t w, int16_t h, int pct);
 
+        // battery icon, 6 squares: level 0..6. compact: narrower, for small headers
+        static void battery(int16_t x, int16_t y, int level, bool compact = false);
+
+        static int16_t batteryWidth(bool compact = false) { return compact ? 16 : 23; }
+
+        static constexpr int16_t batteryH = 9;
+
+        // squares to show for the battery's voltage, -1: no battery level on this board (no icon)
+        static int batteryLevel();
+
         // chrome "RETROPICO" logo, centered on cx
         static void logo(int16_t cx, int16_t y, uint8_t size);
 

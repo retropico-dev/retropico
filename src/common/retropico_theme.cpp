@@ -111,6 +111,35 @@ void Theme::gradientLine(int16_t x, int16_t y, int16_t w, uint16_t a, uint16_t b
     for (int i = 0; i < w; i += 4) span(s_display, x + i, y, std::min(4, w - i), blend(a, b, i * 256 / w));
 }
 
+int Theme::batteryLevel() {
+    // a LiPo cell under a light load: the voltage falls slowly around 3.7 - 3.8 V, then quickly
+    static constexpr float levels[6] = {3.50f, 3.62f, 3.70f, 3.79f, 3.90f, 4.03f};
+    static int level = -1;
+    const auto battery = Platform::instance()->getBattery();
+    if (!battery || !battery->isAvailable()) return -1;
+    const float v = battery->getVoltage();
+    const auto count = [v](float margin) {
+        int n = 0;
+        while (n < 6 && v >= levels[n] + margin) n++;
+        return n;
+    };
+    // a small margin around each step, or the last square would come and go
+    if (level < 0) level = count(0);
+    else level = std::max(count(0.02f), std::min(level, count(-0.02f)));
+    return level;
+}
+
+void Theme::battery(int16_t x, int16_t y, int level, bool compact) {
+    const int16_t sw = compact ? 1 : 2, w = (int16_t) (batteryWidth(compact) - (compact ? 1 : 2));
+    const uint16_t color = level > 2 ? NeonGreen : level > 1 ? NeonYellow : NeonRed;
+    const uint16_t frame = level > 1 ? TextDim : NeonRed;
+    s_display->drawRect(x, y, w, batteryH, frame);
+    s_display->fillRect((int16_t) (x + w), (int16_t) (y + 3), compact ? 1 : 2, batteryH - 6, frame);
+    for (int i = 0; i < 6; i++)
+        s_display->fillRect((int16_t) (x + 2 + i * (sw + 1)), (int16_t) (y + 2), sw, batteryH - 4,
+                            i < level ? color : Grid);
+}
+
 int16_t Theme::hint(int16_t x, int16_t y, const char *button, uint16_t color, const char *label) {
     const std::string b = button;
     const int16_t bw = (int16_t) (textWidth(b) + 4);

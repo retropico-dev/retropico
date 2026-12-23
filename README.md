@@ -61,6 +61,9 @@ linked at its own flash offset. Only one of them runs at a time; switching is a 
    it was left. **START + SELECT** opens the in-game menu (state slots, auto load state, frameskip, fps,
    volume); QUIT GAME there writes the save state and reboots into the UI.
 
+**Battery**: on boards that can read the battery voltage (see the pinout table), the UI header and the
+in-game menu show its level, in 6 squares (LiPo voltages: about 4.03 V and more is full, under 3.5 V is empty).
+
 **Saves** (`sd:/saves/<system>/`): the battery save (`.srm`, the game's own save) and a save state of the
 last session (`.sav`). The battery save is also written while playing, a few seconds after the game saved,
 so switching the console off without quitting keeps it; the save state is written when quitting. A

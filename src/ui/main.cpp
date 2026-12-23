@@ -191,7 +191,16 @@ void Ui::drawHeader() {
                                ? Menu::nameForArcade(p_filer->getArcadeFilter())
                                : Menu::nameForCore(p_filer->getCore());
     const int16_t ty = (int16_t) ((h - 2 - Theme::CH) / 2);
-    int16_t x = (int16_t) (Theme::W - Theme::pad - Theme::textWidth(name));
+    int16_t right = (int16_t) (Theme::W - Theme::pad);
+    // far right: the battery level
+    const int level = Theme::batteryLevel();
+    if (level >= 0) {
+        const bool compact = Theme::W < 280;
+        right = (int16_t) (right - Theme::batteryWidth(compact));
+        Theme::battery(right, (int16_t) ((h - 2 - Theme::batteryH) / 2), level, compact);
+        right = (int16_t) (right - (compact ? 4 : 7));
+    }
+    int16_t x = (int16_t) (right - Theme::textWidth(name));
     Theme::text(x, ty, name, NeonYellow);
     // big screens: the system icon, and the logo on the left (no room for them on small ones)
     if (Theme::big) {

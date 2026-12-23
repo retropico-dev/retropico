@@ -1,9 +1,9 @@
 //
 // lynxpico (Atari Lynx) core for retropico (RP2040, RP2350 and Linux)
 //
-// Pico: core 0 runs the emulation (TLCS-900/H, K2GE, Z80 + PSG); each drawn row (160 RGB565 pixels) goes into a
-// small ring, core 1 scales it by 1.5 (240 x 228, centred) and streams it straight to the LCD
-// (direct draw, no frame buffer).
+// Pico: core 0 runs the emulation (65SC02, Mikey, Suzy); each displayed row (4-bit pixels and the palette)
+// goes into a small ring, core 1 turns it into colours, scales it by 1.5 (240 x 153, centred) and streams
+// it straight to the LCD (direct draw, no frame buffer).
 // Linux: rows are scaled inline and flipped at the end of the frame.
 //
 
@@ -59,19 +59,19 @@ static void in_ram(on_audio)(const int16_t *lr, int frames) {
 
 #ifdef PICO_BUILD
 // line ring: core 0 -> core 1
-#define RING 8
-static uint16_t __attribute__((aligned(4))) s_ring_px[RING][LYNX_W];
-static uint8_t s_ring_y[RING];
+#define RING 32
+static lynx_line_t s_ring[RING];
 static volatile uint32_t s_head, s_tail;
 static volatile bool s_core1_run;
 static uint16_t __attribute__((aligned(4))) s_out[2][OUT_W];
 
-// core 0: queue a drawn line (waits while the ring is full)
-static void in_ram(on_line)(int y, const uint16_t *px) {
+// core 0: room for a displayed line (waits while the ring is full), then queue it
+static lynx_line_t *in_ram(line_get)(int) {
     while (s_head - s_tail >= RING) __wfe();
-    const uint32_t i = s_head % RING;
-    memcpy(s_ring_px[i], px, sizeof(s_ring_px[0]));
-    s_ring_y[i] = (uint8_t) y;
+    return &s_ring[s_head % RING];
+}
+
+static void in_ram(line_put)(lynx_line_t *) {
     __dmb();
     s_head = s_head + 1;
     __sev();
@@ -80,14 +80,16 @@ static void in_ram(on_line)(int y, const uint16_t *px) {
 // core 1: scale queued rows and send them, in order (even rows twice)
 static void in_ram(core1_main)() {
     Display *display = s_core->getDisplay();
+    static uint16_t px[LYNX_W];
     int buf = 0;
     while (s_core1_run || s_tail != s_head) {
         if (s_tail == s_head) {
             __wfe();
             continue;
         }
-        const uint32_t i = s_tail % RING;
-        const int y = s_ring_y[i];
+        __dmb();
+        const lynx_line_t *line = &s_ring[s_tail % RING];
+        const int y = line->y;
         if (y == 0) {
             display->flush();   // previous frame's last row is on the wire
             display->setDisplayBounds((int16_t) ((s_disp_w - OUT_W) / 2), (int16_t) ((s_disp_h - OUT_H) / 2),
@@ -96,10 +98,11 @@ static void in_ram(core1_main)() {
         uint16_t *dst = s_out[buf];
         buf ^= 1;
         // the other buffer may still be on the wire
-        scale_row(dst, s_ring_px[i]);
+        lynx_line_draw(line, px);
         __dmb();
         s_tail = s_tail + 1;
         __sev();
+        scale_row(dst, px);
         Osd::line(dst, y, OUT_W);
         display->put(dst, OUT_W);
         if (!(y & 1)) display->put(dst, OUT_W);
@@ -209,7 +212,12 @@ bool LynxPico::loadRom(const Io::File &file) {
     m_sramPath = getSavesPath(Lynx) + "/" + Utility::removeExt(Utility::baseName(m_romName)) + ".srm";
     m_savePath = Utility::replace(m_sramPath, ".srm", ".sav");
 
+#ifdef PICO_BUILD
+    lynx_line_get = line_get;
+    lynx_line_put = line_put;
+#else
     lynx_video_line = on_line;
+#endif
     lynx_audio_out = on_audio;
     lynx_audio_rate = LYNX_AUDIO_RATE;
     const uint8_t *bios = load_bios();

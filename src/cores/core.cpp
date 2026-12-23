@@ -95,7 +95,7 @@ bool Core::gameMenu() {
     const int16_t titleH = big ? 26 : 14;
     const int16_t ph = (int16_t) (titleH + MenuCount * rowH + (big ? 22 : 14));
     const int16_t px = (int16_t) ((Theme::W - pw) / 2), py = (int16_t) ((Theme::H - ph) / 2);
-    int index = Resume, slot = p_config->getStateSlot();
+    int index = Resume, slot = p_config->getStateSlot(), batteryLevel = -1;
     std::string status;
     bool done = false, quit = false, redraw = true, firstDraw = true;
     uint16_t old = getInput()->getRawButtons();     // START + SELECT: wait for their release
@@ -126,6 +126,9 @@ bool Core::gameMenu() {
             }
             Theme::panel(px, py, pw, ph, NeonPink, Panel);
             Theme::textCentered((int16_t) (Theme::W / 2), (int16_t) (py + (big ? 6 : 3)), "PAUSED", NeonYellow, big ? 2 : 1);
+            batteryLevel = Theme::batteryLevel();
+            if (batteryLevel >= 0)
+                Theme::battery((int16_t) (px + pw - 8 - Theme::batteryWidth()), (int16_t) (py + (big ? 9 : 2)), batteryLevel);
             Theme::gradientLine((int16_t) (px + 6), (int16_t) (py + titleH - 3), (int16_t) (pw - 12), NeonPink, NeonCyan);
             for (int i = 0; i < MenuCount; i++) {
                 const int16_t y = (int16_t) (py + titleH + i * rowH);
@@ -161,6 +164,8 @@ bool Core::gameMenu() {
         }
 
         sleep(16);
+        if (p_battery) p_battery->loop();
+        if (Theme::batteryLevel() != batteryLevel) redraw = true;
         p_input->onUpdate();
         const uint16_t raw = p_input->getRawButtons();
         if (raw & Input::Button::QUIT) {
