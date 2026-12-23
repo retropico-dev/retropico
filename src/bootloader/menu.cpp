@@ -355,7 +355,7 @@ void Menu::mountSd() {
 void Menu::formatFlash() {
     const uint16_t k = page("FORMAT FLASH", {
                                 {"Erase the flash file system?", NeonYellow},
-                                {"The game copied there and the UI settings are lost. The SD card is not touched", TextLight}
+                                {"The game copied there is lost. The settings and the SD card are not touched", TextLight}
                             }, {{Theme::big ? "START" : "ST", NeonRed, "FORMAT"}, {"B", NeonPink, "BACK"}},
                             Button::START | Button::B2);
     if (!(k & Button::START)) return;

@@ -16,7 +16,7 @@ option(PICO_DEBUG_UART "Pico uart debug" OFF)
 option(PICO_DEBUG_USB "Pico usb debug" OFF)
 
 # flash layout (src/bootloader/memmap_defines*.ld): release banks by default, bigger ones for Debug.
-# The config sector is the last sector before the "flash:" FatFs, which takes the rest of the flash.
+# The settings and config sectors are the last two before the "flash:" FatFs, which takes the rest of the flash.
 if (CMAKE_BUILD_TYPE STREQUAL "Debug")
     set(RETROPICO_MEMMAP_DEFINES memmap_defines_debug.ld)
     set(PICO2D_FLASH_OFFSET_CACHE "0x6a0000" CACHE STRING "" FORCE)   # no raw cache area

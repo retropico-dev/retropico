@@ -102,8 +102,9 @@ to link. The FatFs offset is passed to libpico2d (`PICO2D_FLASH_OFFSET_FATFS`) b
 | `0x248000` | 192 KB | Lynx core | `0x570000` |
 | `0x278000` | 384 KB | arcade bank: the standalone core of the current arcade game (RP2350 only) | `0x5d0000` |
 | `0x2d8000` | 28 KB | free | `0x690000` |
+| `0x2de000` | 4 KB | settings of the UI and the cores (volume, frameskip, last game...) | `0x69e000` |
 | `0x2df000` | 4 KB | config sector (system to boot, CPU, SD card and LCD clocks) | `0x69f000` |
-| `0x2e0000` | 13.1 MB | FatFs `flash:` (the current rom in `flash:/rom/`, `flash:/config.bin`) | `0x6a0000` (9.4 MB) |
+| `0x2e0000` | 13.1 MB | FatFs `flash:` (the current rom in `flash:/rom/`) | `0x6a0000` (9.4 MB) |
 
 Switching between a release and a debug build moves `flash:`: it is formatted again (the rom is copied
 again from the SD card). Relaunching the game already in `flash:/rom/` skips the copy (same name, size,

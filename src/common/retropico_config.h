@@ -74,8 +74,8 @@ namespace retropico {
         }
 
     private:
-        // the file is this struct: new fields go at the end (an older, shorter file keeps the
-        // defaults for them)
+        // stored as is, in the flash sector FLASH_TARGET_OFFSET_SETTINGS (bootloader.h; Linux: a file). New fields
+        // go at the end (older, shorter data keeps the defaults for them)
         struct Data {
             uint8_t volume = 50;
             uint8_t brightness = 100;
@@ -91,9 +91,11 @@ namespace retropico {
             uint8_t reserved[5] = {};       // (3 were the SD / CPU clocks, now set in the bootloader)
         };
 
+        void load(const Data &data, int32_t len);
+
         Data m_data{};
-        Data m_saved{};     // what the file holds (save() skips unchanged data)
-        bool m_dirty = true; // no file, or a shorter (older) one: save() writes it
+        Data m_saved{};     // what is stored (save() skips unchanged data)
+        bool m_dirty = true; // nothing stored, or shorter (older) data: save() writes it
     };
 }
 

@@ -13,6 +13,8 @@
 #define FLASH_TARGET_OFFSET_CACHE ((1024 * 1024) * 5)
 #endif
 #define FLASH_TARGET_OFFSET_CONFIG (FLASH_TARGET_OFFSET_CACHE - FLASH_SECTOR_SIZE)
+// the settings of the UI and the cores (retropico_config.h): the sector before
+#define FLASH_TARGET_OFFSET_SETTINGS (FLASH_TARGET_OFFSET_CONFIG - FLASH_SECTOR_SIZE)
 
 // Reboot requests to the bootloader (watchdog scratch 0: kept by a reboot, cleared by a power cycle)
 static const uint32_t FLASH_MAGIC_UI = 0xc5ae52a1;      // start the UI

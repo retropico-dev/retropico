@@ -288,9 +288,18 @@ void Filer::launch(int index, bool newGame) {
         };
         auto success = inFlash || copyRom();
 
-        // TODO: fix flash corruption / f_expand / bad code ?
+        // No contiguous room: the biggest games take nearly all of "flash:", any other file in its middle is in
+        // the way. Nothing there is precious: the Neo Geo Pocket core copies its BIOS from the sd card again, and
+        // config.bin was the settings file of older versions.
         if (!success) {
-            // flash corruption happened, just format flash for now...
+            printf("Filer: could not copy rom to flash, removing the other files...\r\n");
+            for (const char *file: {"flash:/bios/ngp.bin", "flash:/bios", "flash:/config.bin"}) Io::remove(file);
+            Io::remove(flashPath);
+            lastProgress = -1;
+            success = copyRom();
+        }
+        // a corrupt file system
+        if (!success) {
             printf("Filer: could not copy rom to flash, formating flash device...\r\n");
             Io::format(Io::Device::Flash);
             Io::create("flash:/rom/");
