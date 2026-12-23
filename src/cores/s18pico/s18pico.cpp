@@ -1,11 +1,14 @@
 //
-// s18pico (Sega System 18: Shadow Dancer, Moonwalker) arcade core for retropico (RP2350 and Linux only)
+// s18pico (Sega System 18) arcade core for retropico (RP2350 and Linux only)
 //
 // A standalone arcade core: built as sd:/cores/s18.bin, written to the arcade bank by the UI when a
 // .s18 game is launched.
 //
-// Games are .s18 packs (external/cores/s18pico/tools/s18pack.py: MAME's shdancer.zip or mwalk.zip, gfx
-// pre-decoded, FD1094 opcodes decrypted), read in place from the flash file system like any other rom.
+// Games are .s18 packs (external/cores/s18pico/tools/s18pack.py: MAME's zip, gfx pre-decoded, FD1094
+// opcodes decrypted), read in place from the flash file system like any other rom. One too big for the
+// flash (Desert Breaker) has a second part, read from the sd card into the PSRAM, where its opcodes are
+// decrypted as it runs.
+// Vertical games are turned into a 168x240 picture (rotate_line()): it needs a frame buffer (80 KB).
 //
 // Pico (same split as s18pico's own front-end):
 //   core 0: 68000 + Z80 + i8751 + RF5C68 (s18_run_frame). Each visible line is a small snapshot of the
@@ -19,6 +22,7 @@
 // Linux: lines are drawn inline and flipped at the end of the frame; sound is synthesized inline.
 //
 
+#include <vector>
 #include "platform.h"
 #include "s18pico.h"
 #include "retropico_osd.h"
@@ -33,6 +37,9 @@ extern "C" {
 #include "hardware/sync.h"
 #include "hardware/clocks.h"
 #include "st7789.h"
+extern "C" {
+#include "psram.h"
+}
 #endif
 
 using namespace retropico;
@@ -43,6 +50,32 @@ using namespace p2d;
 
 static S18Pico *s_core;
 static int s_disp_w, s_disp_h, s_out_w, s_crop;
+static uint8_t *s_ext;                  // the pack's second part
+
+// ---- vertical games: each line is a column of the upright picture, 320x224 scaled by 3/4 (pairs of
+// pixels blended: small text stays readable) ----
+#define ROT_W 168
+#define ROT_H 240
+static uint16_t *s_rot;                 // ROT_W x ROT_H, nullptr: horizontal game
+
+static inline uint16_t blend(const uint32_t a, const uint32_t b) {
+    return (uint16_t) ((a & b) + (((a ^ b) & 0xf7de) >> 1));
+}
+
+static void in_ram(rotate_line)(const uint16_t *px, const int y, const bool cw) {
+    static uint16_t col[ROT_H];
+    for (int i = 0, x = 0; i < ROT_H; i += 3, x += 4) {
+        col[i] = px[x];
+        col[i + 1] = blend(px[x + 1], px[x + 2]);
+        col[i + 2] = px[x + 3];
+    }
+    const int m = y & 3;
+    const int c = y / 4 * 3 + (m > 1 ? m - 1 : m);     // lines 1 and 2 share a column
+    uint16_t *d = s_rot + (cw ? ROT_W - 1 - c : c + ROT_W * (ROT_H - 1));
+    const int step = cw ? ROT_W : -ROT_W;
+    if (m == 2) for (int i = 0; i < ROT_H; i++, d += step) *d = blend(*d, col[i]);
+    else for (int i = 0; i < ROT_H; i++, d += step) *d = col[i];
+}
 
 #ifndef PICO_BUILD
 static int16_t s_audio[S18_AUDIO_MAX_FRAMES * 2];
@@ -186,8 +219,9 @@ static void in_ram(core1_main)() {
         Display *display = s_core->getDisplay();
         if (y == 0) {
             display->flush();   // previous frame's last line is on the wire
-            display->setDisplayBounds((int16_t) ((s_disp_w - s_out_w) / 2), (int16_t) ((s_disp_h - S18_H) / 2),
-                                      (int16_t) s_out_w, (int16_t) S18_H);
+            const int h = s_rot ? ROT_H : S18_H;
+            display->setDisplayBounds((int16_t) ((s_disp_w - s_out_w) / 2), (int16_t) ((s_disp_h - h) / 2),
+                                      (int16_t) s_out_w, (int16_t) h);
         }
         uint16_t *d = s_lcd_line[buf];      // the other one may still be on the wire
         buf ^= 1;
@@ -196,15 +230,27 @@ static void in_ram(core1_main)() {
             s18_render_line(l, d);
             STAT_END(s_render_us);
         }
+        if (s_rot) rotate_line(d, y, s18_header()->vertical == 1);
         d += s_crop;
         // the snapshot is used: the core may reuse it
         __dmb();
         s_ring_tail++;
         s_lines_done++;
         __sev();
-        Osd::line(d, y, s_out_w);
         STAT_BEGIN();
-        display->put(d, (uint32_t) s_out_w);
+        if (s_rot) {
+            // 240 rows sent while 224 lines come in
+            for (int r = y * ROT_H / S18_H; r < (y + 1) * ROT_H / S18_H; r++) {
+                d = s_lcd_line[buf];
+                buf ^= 1;
+                memcpy(d, s_rot + r * ROT_W, ROT_W * 2);
+                Osd::line(d, r, ROT_W);
+                display->put(d, ROT_W);
+            }
+        } else {
+            Osd::line(d, y, s_out_w);
+            display->put(d, (uint32_t) s_out_w);
+        }
         STAT_END(s_lcd_us);
     }
     s_core->getDisplay()->flush();
@@ -243,6 +289,15 @@ static void core1_flash_resume() {
 static void on_line(const s18_line_t *l) {
     static uint16_t out[S18_W];
     s18_render_line(l, out);
+    if (s_rot) {
+        rotate_line(out, l->line, s18_header()->vertical == 1);
+        if (l->line == S18_H - 1)
+            for (int r = 0; r < ROT_H; r++) {
+                s_core->getDisplay()->setCursor((int16_t) ((s_disp_w - ROT_W) / 2), (int16_t) ((s_disp_h - ROT_H) / 2 + r));
+                s_core->getDisplay()->put(s_rot + r * ROT_W, ROT_W);
+            }
+        return;
+    }
     s_core->getDisplay()->setCursor((int16_t) ((s_disp_w - s_out_w) / 2), (int16_t) ((s_disp_h - S18_H) / 2 + l->line));
     s_core->getDisplay()->put(out + s_crop, (uint32_t) s_out_w);
 }
@@ -328,6 +383,38 @@ static void save_nvram(const std::string &path) {
     printf("S18Pico: nvram saved to %s\r\n", path.c_str());
 }
 
+// ---- the second part of a big pack: sd card -> PSRAM ----
+static uint8_t *ext_malloc(const size_t size) {
+#ifdef PICO_BUILD
+    return static_cast<uint8_t *>(__psram_malloc(size));
+#else
+    return static_cast<uint8_t *>(malloc(size));
+#endif
+}
+
+static uint8_t *page_alloc() { return ext_malloc(0x10000); }
+
+static int load_ext(const std::string &path, const uint32_t off, uint32_t *size) {
+#ifdef PICO_BUILD
+    psram_reinit_timing();      // the PSRAM clock follows the (overclocked) system clock
+#endif
+    const Io::File f(path);
+    if (!f.isOpen() || f.getLength() <= off) return -4;
+    *size = f.getLength() - off;
+    s_ext = ext_malloc(*size);
+    if (!s_ext) return -5;
+    // through an SRAM buffer (see neopico)
+    std::vector<char> bounce(4096);
+    for (uint32_t i = 0; i < *size;) {
+        const uint32_t n = *size - i > bounce.size() ? bounce.size() : *size - i;
+        if (f.read(off + i, n, bounce.data()) != (int32_t) n) return -4;
+        memcpy(s_ext + i, bounce.data(), n);
+        i += n;
+    }
+    printf("S18Pico: %lu KB loaded into the PSRAM\r\n", (unsigned long) (*size >> 10));
+    return 0;
+}
+
 bool S18Pico::loadRom(const Io::File &file) {
     printf("S18Pico::loadRom: %s\r\n", file.getName().c_str());
     m_romName = file.getName();
@@ -342,14 +429,33 @@ bool S18Pico::loadRom(const Io::File &file) {
 #endif
     s18_set_audio(&audio);
     const auto pack = reinterpret_cast<const uint8_t *>(file.getPtr());
-    const int err = pack ? s18_load(pack, file.getLength()) : -1;
+    int err = pack && file.getLength() >= sizeof(s18_pack_t) ? 0 : -1;
+    uint32_t ext_size = 0;
+    if (!err) {
+        // only the first part was copied to the flash
+        const uint32_t ext_off = reinterpret_cast<const s18_pack_t *>(pack)->ext_off;
+        if (ext_off && memcmp(pack, "S18PAK1", 8) == 0)
+            err = load_ext(getRomsPath(Arcade) + "/" + Utility::baseName(m_romName), ext_off, &ext_size);
+        s18_page_alloc = page_alloc;
+        if (!err) err = s18_load(pack, file.getLength(), s_ext, ext_size);
+    }
     if (err) {
-        printf("S18Pico::loadRom: not a valid .s18 pack (error %d): make one with s18pack.py\r\n", err);
+        printf("S18Pico::loadRom: %s (error %d)\r\n",
+               err == -5 ? "this game needs PSRAM" : err == -4 ? "could not read the game on the sd card"
+               : "not a valid .s18 pack: make one with s18pack.py", err);
         return false;
+    }
+    if (s18_header()->vertical) {
+        s_rot = static_cast<uint16_t *>(calloc(ROT_W * ROT_H, 2));
+        if (!s_rot) printf("S18Pico: no memory to turn the picture: shown sideways\r\n");
     }
     // 320x224: the whole width, or its middle columns on a narrower display
     s_out_w = s_disp_w >= S18_W ? S18_W : s_disp_w;
     s_crop = (S18_W - s_out_w) / 2;
+    if (s_rot) {
+        s_out_w = ROT_W;
+        s_crop = 0;
+    }
     s18_reset();
     printf("S18Pico: %s '%s', %lu KB\r\n", s18_header()->name, s18_header()->title,
            (unsigned long) (file.getLength() >> 10));

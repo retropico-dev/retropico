@@ -39,6 +39,7 @@ Config::Config() {
         m_data.show_fps = data.show_fps != 0;
         m_data.neo_mode = data.neo_mode != 0;
         m_data.state_slot = data.state_slot < 4 ? data.state_slot : 0;
+        memcpy(m_data.arcade_filter, data.arcade_filter, sizeof(m_data.arcade_filter));     // checked by the ui (filer)
         m_dirty = false;
     }
     m_saved = m_data;

@@ -56,31 +56,57 @@ std::string Menu::nameForCore(int core) {
     return s_lines[lineForCore(core)].name;
 }
 
+std::string Menu::nameForArcade(const std::string &ext) {
+    static const struct { const char *ext, *name; } names[] = {
+        {"cps", "CAPCOM CPS1"}, {"kon", "KONAMI"}, {"neo", "NEO GEO"}, {"s18", "SYSTEM 18"}, {"tok", "TOKI"},
+    };
+    for (const auto &n: names) if (ext == n.ext) return n.name;
+    // a core this version doesn't know
+    std::string name = ext.empty() ? "?" : ext;
+    for (auto &c: name) c = (char) toupper((unsigned char) c);
+    return name;
+}
+
 Bitmap *Menu::getIcon(int core) {
     return m_icons[lineForCore(core)];
 }
 
 void Menu::open() {
     auto ui = Ui::getInstance();
-    m_line_index = ui->getSettings()->isVisible() ? s_count : lineForCore(ui->getFiler()->getCore());
+    const auto filer = ui->getFiler();
+    const auto &cores = filer->getArcadeCores();
+    m_lines.clear();
+    m_line_index = 0;
+    for (uint8_t i = 0; i < s_count; i++) {
+        const bool current = s_lines[i].core == filer->getCore();
+        if (current) m_line_index = lineCount();
+        m_lines.push_back({Line::System, i});
+        // one core only: nothing to filter
+        if (s_lines[i].core != Core::Arcade || cores.size() < 2) continue;
+        for (uint8_t c = 0; c < cores.size(); c++) {
+            if (current && cores[c].ext == filer->getArcadeFilter()) m_line_index = lineCount();
+            m_lines.push_back({Line::ArcadeCore, c});
+        }
+    }
+    if (ui->getSettings()->isVisible()) m_line_index = lineCount();
+    m_lines.push_back({Line::Settings, 0});
     m_clock.restart();
     setVisibility(Visibility::Visible);
 }
 
-void Menu::setSelection(uint8_t index) {
-    if (index < s_count) {
-        m_line_index = index;
-        Ui::getInstance()->getFiler()->setCore(coreForLine(index));
-    }
-}
-
 void Menu::select() {
     auto ui = Ui::getInstance();
-    if (m_line_index >= s_count) {
+    const Line &line = m_lines[m_line_index];
+    if (line.kind == Line::Settings) {
         ui->showSettings(true);
     } else {
+        const auto filer = ui->getFiler();
+        const bool arcadeCore = line.kind == Line::ArcadeCore;
+        const Core::Type core = arcadeCore ? Core::Arcade : coreForLine(line.index);
         ui->showSettings(false);
-        ui->getFiler()->setCore(coreForLine(m_line_index));
+        // ARCADE: the games of all its cores
+        if (core == Core::Arcade) filer->setArcadeFilter(arcadeCore ? filer->getArcadeCores()[line.index].ext : "");
+        filer->setCore(core);
     }
     setVisibility(Visibility::Hidden);
 }
@@ -131,19 +157,26 @@ void Menu::onDraw(const Utility::Vec4i &bounds) {
     for (int i = 0; i < rows; i++) {
         const int line = m_first_line + i;
         const int16_t y = (int16_t) (py + 4 + i * rowH);
-        const bool settings = line >= s_count;
+        const Line &l = m_lines[line];
+        const bool settings = l.kind == Line::Settings, arcadeCore = l.kind == Line::ArcadeCore;
         const bool sel = line == m_line_index;
         if (sel) {
             d->fillRect((int16_t) (px + 2), y, (int16_t) (pw - 4), rowH, SelectBg);
             d->fillRect((int16_t) (px + 2), y, 2, rowH, NeonCyan);
         }
-        Bitmap *icon = settings ? p_settings_icon : m_icons[line];
-        icon->onDraw({(int16_t) (px + 7), (int16_t) (y + (rowH - 16) / 2), 16, 16});
+        if (!arcadeCore) {
+            Bitmap *icon = settings ? p_settings_icon : m_icons[l.index];
+            icon->onDraw({(int16_t) (px + 7), (int16_t) (y + (rowH - 16) / 2), 16, 16});
+        }
         const int16_t ty = (int16_t) (y + (rowH - Theme::CH) / 2);
-        const std::string name = settings ? "SETTINGS" : s_lines[line].name;
+        const auto filer = Ui::getInstance()->getFiler();
+        const std::string name = settings ? "SETTINGS"
+                                 : arcadeCore ? "- " + nameForArcade(filer->getArcadeCores()[l.index].ext)
+                                 : s_lines[l.index].name;
         Theme::text((int16_t) (px + 28), ty, name, sel ? TextLight : TextDim);
         if (!settings && big) {
-            const size_t n = Ui::getInstance()->getFiler()->getCount(s_lines[line].core);
+            const size_t n = arcadeCore ? filer->getArcadeCores()[l.index].count
+                                        : filer->getCount(s_lines[l.index].core);
             Theme::textRight((int16_t) (px + pw - 6), ty, std::to_string(n), sel ? NeonCyan : Grid);
         }
     }

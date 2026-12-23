@@ -6,6 +6,8 @@
 #define RETROPICO_CONFIG_H
 
 #include <cstdint>
+#include <cstring>
+#include <string>
 #include <io.h>
 
 #define LIST_BUFFER_MAX 6
@@ -63,6 +65,14 @@ namespace retropico {
 
         void setStateSlot(uint8_t slot) { m_data.state_slot = slot < 4 ? slot : 0; }
 
+        // the arcade games listed: those of one core (its file extension, "neo"), all of them if empty
+        std::string getArcadeFilter() { return {m_data.arcade_filter, strnlen(m_data.arcade_filter, 4)}; }
+
+        void setArcadeFilter(const std::string &ext) {
+            memset(m_data.arcade_filter, 0, sizeof(m_data.arcade_filter));
+            memcpy(m_data.arcade_filter, ext.data(), ext.size() < 4 ? ext.size() : 4);
+        }
+
     private:
         // the file is this struct: new fields go at the end (an older, shorter file keeps the
         // defaults for them)
@@ -77,7 +87,8 @@ namespace retropico {
             uint8_t show_fps = 0;
             uint8_t neo_mode = 0;
             uint8_t state_slot = 0;
-            uint8_t reserved[9] = {};       // (3 were the SD / CPU clocks, now set in the bootloader)
+            char arcade_filter[4] = {};     // arcade games shown: this extension's, all if empty
+            uint8_t reserved[5] = {};       // (3 were the SD / CPU clocks, now set in the bootloader)
         };
 
         Data m_data{};

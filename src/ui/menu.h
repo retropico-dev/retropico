@@ -22,8 +22,6 @@ namespace retropico {
         // show the menu, on the current system's line
         void open();
 
-        void setSelection(uint8_t index);
-
         p2d::Bitmap *getIcon(int core);
 
         p2d::Bitmap *getSettingsIcon() { return p_settings_icon; }
@@ -35,15 +33,24 @@ namespace retropico {
 
         static std::string nameForCore(int core);
 
+        // an arcade core by its games' extension: "neo" -> "NEO GEO"
+        static std::string nameForArcade(const std::string &ext);
+
     private:
-        std::vector<p2d::Bitmap *> m_icons;     // per line
+        // the lines: the systems, with under ARCADE its cores that have games, then SETTINGS
+        struct Line {
+            enum Kind : uint8_t { System, ArcadeCore, Settings } kind;
+            uint8_t index;      // in s_lines, or in Filer::getArcadeCores()
+        };
+
+        std::vector<Line> m_lines;
+        std::vector<p2d::Bitmap *> m_icons;     // per system
         p2d::Bitmap *p_settings_icon;
         int m_line_index = 0;
         int m_first_line = 0;
         p2d::Clock m_clock{};
 
-        [[nodiscard]] int lineCount() const { return (int) m_icons.size() + 1; }    // + SETTINGS
-
+        [[nodiscard]] int lineCount() const { return (int) m_lines.size(); }
 
         void onDraw(const p2d::Utility::Vec4i &bounds) override;
 

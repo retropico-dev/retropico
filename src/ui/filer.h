@@ -5,6 +5,8 @@
 #ifndef RETROPICO_FILER_H
 #define RETROPICO_FILER_H
 
+#include <string>
+#include <vector>
 #include "widget.h"
 #include "../cores/core.h"
 #include "romlist.h"
@@ -24,6 +26,19 @@ namespace retropico {
 
         Core::Type getCore() { return m_core; }
 
+        // the arcade cores that have games: file extension (lowercase, "neo") and number of games
+        struct ArcadeCore {
+            std::string ext;
+            uint16_t count;
+        };
+
+        [[nodiscard]] const std::vector<ArcadeCore> &getArcadeCores() const { return m_arcade_cores; }
+
+        // list the arcade games of one core only (its extension), or all of them ("")
+        void setArcadeFilter(const std::string &ext);
+
+        [[nodiscard]] const std::string &getArcadeFilter() const { return m_arcade_filter; }
+
         [[nodiscard]] size_t getCount(int core) const {
             return core >= 0 && core < ROMS_FOLDER_COUNT ? m_files[core].size() : 0;
         }
@@ -34,6 +49,14 @@ namespace retropico {
         [[nodiscard]] bool isDone() const { return m_done; }
 
     private:
+        // the games listed: m_files[m_core], or the part of it the arcade filter keeps
+        [[nodiscard]] int count() const;
+
+        [[nodiscard]] const char *gameName(int index) const;
+
+        std::vector<ArcadeCore> m_arcade_cores;     // by extension
+        std::string m_arcade_filter;
+        std::vector<uint16_t> m_arcade_view;        // games the filter keeps (indexes in m_files)
         RomList m_files[ROMS_FOLDER_COUNT];   // sorted, compact (see romlist.h)
         p2d::Platform *p_platform;
         Core::Type m_core = Core::Type::Nes;

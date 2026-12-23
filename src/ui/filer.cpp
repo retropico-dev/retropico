@@ -93,6 +93,38 @@ Filer::Filer(const Utility::Vec2i &pos, const Utility::Vec2i &size) : Widget(pos
     p_platform->getInput()->setRepeatDelay(INPUT_DELAY_UI);
 }
 
+// "Metal Slug.NEO" -> "neo"
+static std::string extension(const char *file) {
+    const char *dot = strrchr(file, '.');
+    std::string ext = dot ? dot + 1 : "";
+    for (auto &c: ext) c = (char) tolower((unsigned char) c);
+    return ext;
+}
+
+int Filer::count() const {
+    if (m_core == Core::Type::Arcade && !m_arcade_filter.empty()) return (int) m_arcade_view.size();
+    return (int) m_files[m_core].size();
+}
+
+const char *Filer::gameName(int index) const {
+    if (m_core == Core::Type::Arcade && !m_arcade_filter.empty()) index = m_arcade_view[index];
+    return m_files[m_core].name(index);
+}
+
+void Filer::setArcadeFilter(const std::string &ext) {
+    m_arcade_view.clear();
+    m_arcade_filter.clear();
+    // no such games (any more): all of them
+    for (const auto &core: m_arcade_cores) {
+        if (core.ext != ext) continue;
+        m_arcade_filter = ext;
+        m_arcade_view.reserve(core.count);
+        for (size_t i = 0; i < m_files[Core::Type::Arcade].size(); i++)
+            if (extension(m_files[Core::Type::Arcade].name(i)) == ext) m_arcade_view.push_back((uint16_t) i);
+    }
+    Ui::getInstance()->getConfig()->setArcadeFilter(m_arcade_filter);
+}
+
 void Filer::load() {
     // load roms lists from sdcard
     for (int i = 0; i < ROMS_FOLDER_COUNT; i++) {
@@ -105,26 +137,35 @@ void Filer::load() {
     // back to the last system and game (lineForCore() maps an unknown core, e.g. from a corrupt
     // config, to NES)
     const int savedIndex = Ui::getInstance()->getConfig()->getFilerCurrentCoreIndex();
+    // the arcade cores that have games
+    for (size_t i = 0; i < m_files[Core::Type::Arcade].size(); i++) {
+        const std::string ext = extension(m_files[Core::Type::Arcade].name(i));
+        auto it = std::find_if(m_arcade_cores.begin(), m_arcade_cores.end(),
+                               [&ext](const ArcadeCore &c) { return c.ext >= ext; });
+        if (it == m_arcade_cores.end() || it->ext != ext) it = m_arcade_cores.insert(it, {ext, 0});
+        it->count++;
+    }
+    setArcadeFilter(Ui::getInstance()->getConfig()->getArcadeFilter());
     setCore(Menu::coreForLine(Menu::lineForCore(Ui::getInstance()->getConfig()->getFilerCurrentCore())));
     setSelection(savedIndex);
 }
 
 std::string Filer::getPositionText() const {
-    const auto count = m_files[m_core].size();
-    if (!count) return "";
-    return std::to_string(m_index + 1) + "/" + std::to_string(count);
+    if (!count()) return "";
+    return std::to_string(m_index + 1) + "/" + std::to_string(count());
 }
 
-// The part of a rom that goes to flash: all of it, except a big Neo Geo pack (.neo with its .nev
-// part appended at ext_off): only its first ext_off bytes, the core reads the rest from the sd card.
+// The part of a rom that goes to flash: all of it, except a big Neo Geo or System 18 pack, which has a
+// second part at ext_off: only its first ext_off bytes, the core reads the rest from the sd card.
 static uint32_t flashLength(const std::string &sdPath) {
     const Io::File f(sdPath);
     const uint32_t size = f.getLength();
     uint8_t hdr[8 + 4 + 16 + 96 + 80 + 16];         // neo_pack_t up to ext_off (neopico core/neo.h)
     if (size > sizeof(hdr) && f.read(0, sizeof(hdr), (char *) hdr) == (int32_t) sizeof(hdr)
-        && memcmp(hdr, "NEOPAK1", 8) == 0) {
+        && (memcmp(hdr, "NEOPAK1", 8) == 0 || memcmp(hdr, "S18PAK1", 8) == 0)) {
         uint32_t ext_off;
-        memcpy(&ext_off, hdr + sizeof(hdr) - 4, 4);
+        // s18_pack_t (s18pico core/s18.h): at 8 + 16 + 64 + 4 + 96 + 8
+        memcpy(&ext_off, hdr + (hdr[0] == 'S' ? 196 : sizeof(hdr) - 4), 4);
         if (ext_off && ext_off < size) return ext_off;
     }
     return size;
@@ -150,7 +191,7 @@ static bool isSameFile(const std::string &sdPath, const std::string &flashPath) 
 bool Filer::onInput(const uint16_t &buttons) {
     if (!isVisible()) return false;
 
-    const int count = static_cast<int>(m_files[m_core].size());
+    const int count = this->count();
     if (buttons & (Input::Button::UP | Input::Button::DOWN | Input::Button::LEFT | Input::Button::RIGHT)) {
         if (count > 0) {
             if (buttons & Input::Button::UP) setSelection(m_index > 0 ? m_index - 1 : count - 1);     // wraps
@@ -181,7 +222,7 @@ static std::string displayName(const char *file, bool *zip) {
 }
 
 void Filer::launch(int index, bool newGame) {
-        const std::string name = m_files[m_core].name(index);
+        const std::string name = gameName(index);
         const std::string path = Core::getRomsPath(m_core) + "/" + name;
 
         // arcade games: their standalone core (sd:/cores/<ext>.bin) goes to the arcade bank first
@@ -280,8 +321,7 @@ void Filer::launch(int index, bool newGame) {
 
 void Filer::onDraw(const Utility::Vec4i &bounds) {
     auto d = p_platform->getDisplay();
-    const auto &files = m_files[m_core];
-    const int count = (int) files.size();
+    const int count = this->count();
 
     if (count == 0) {
         // nothing for this system: where to put games
@@ -307,7 +347,7 @@ void Filer::onDraw(const Utility::Vec4i &bounds) {
         const int16_t ty = (int16_t) (y + (Theme::rowH - Theme::CH) / 2 + (Theme::big ? 1 : 0));
         const bool sel = index == m_index;
         bool zip;
-        const std::string name = displayName(files.name(index), &zip);
+        const std::string name = displayName(gameName(index), &zip);
         int16_t tx = (int16_t) (x0 + (Theme::big ? 10 : 8));
         int16_t tw = (int16_t) (w - (tx - x0) - 2);
         if (zip && Theme::big) tw = (int16_t) (tw - Theme::textWidth("ZIP") - 6);
@@ -340,7 +380,7 @@ void Filer::onDraw(const Utility::Vec4i &bounds) {
 }
 
 void Filer::setSelection(int index) {
-    const int count = static_cast<int>(m_files[m_core].size());
+    const int count = this->count();
     if (count <= 0) {
         m_index = m_first = 0;
         return;

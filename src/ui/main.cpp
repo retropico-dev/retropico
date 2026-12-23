@@ -186,7 +186,10 @@ void Ui::drawHeader() {
 
     // right: the current system (or SETTINGS), with its icon
     const bool settings = p_settings->isVisible();
-    const std::string name = settings ? "SETTINGS" : Menu::nameForCore(p_filer->getCore());
+    const std::string name = settings ? "SETTINGS"
+                             : p_filer->getCore() == Core::Type::Arcade && !p_filer->getArcadeFilter().empty()
+                               ? Menu::nameForArcade(p_filer->getArcadeFilter())
+                               : Menu::nameForCore(p_filer->getCore());
     const int16_t ty = (int16_t) ((h - 2 - Theme::CH) / 2);
     int16_t x = (int16_t) (Theme::W - Theme::pad - Theme::textWidth(name));
     Theme::text(x, ty, name, NeonYellow);
