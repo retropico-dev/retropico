@@ -11,10 +11,11 @@
 //   core 0: 68000 + Z80 + i8751 + RF5C68 (s18_run_frame). Each visible line is a small snapshot of the
 //           video registers, queued for core 1; the YM3438 writes and RF5C68 samples of each line
 //           are queued too.
-//   core 1: synthesizes the queued sound first (it must not run dry), then renders the queued
-//           lines (320 pixels, or the middle 240 on a 240 wide display)
-//           and streams them to the LCD (direct draw, no frame buffer).
-//   The synthesized samples go back to core 0 through a ring, for the audio output.
+//   core 1: renders the queued lines (320 pixels, or the middle 240 on a 240 wide display) and streams
+//           them to the LCD (direct draw, no frame buffer).
+//   The queued sound is synthesized by whichever core is waiting: core 0 for room in the line queue or
+//   for the end of the frame, core 1 for the LCD or for a line. When it is late (SND_LAG), core 1 does
+//   it before the picture: it must not run dry. The samples go to the audio output (core 0) through a ring.
 // Linux: lines are drawn inline and flipped at the end of the frame; sound is synthesized inline.
 //
 
@@ -30,6 +31,7 @@ extern "C" {
 #ifdef PICO_BUILD
 #include "pico/multicore.h"
 #include "hardware/sync.h"
+#include "hardware/clocks.h"
 #include "st7789.h"
 #endif
 
@@ -55,8 +57,23 @@ static volatile uint32_t s_ring_head, s_ring_tail;     // written by core 0 / co
 static volatile uint32_t s_lines_done;                  // lines fully rendered (core 1)
 static uint16_t __attribute__((aligned(4))) s_lcd_line[2][S18_W];
 
+static int snd_step();
+
+#ifdef RETROPICO_S18_STATS
+static uint32_t s_wait_us, s_snd_us[2], s_render_us, s_lcd_us, s_emu_us;
+#define STAT_BEGIN() const uint32_t st0_ = time_us_32()
+#define STAT_END(v) (v) += time_us_32() - st0_
+#else
+#define STAT_BEGIN() do {} while (0)
+#define STAT_END(v) do {} while (0)
+#endif
+
 static void in_ram(on_line)(const s18_line_t *l) {
-    while (s_ring_head - s_ring_tail >= RING) __wfe();
+    if (s_ring_head - s_ring_tail >= RING) {
+        STAT_BEGIN();
+        while (s_ring_head - s_ring_tail >= RING) if (!snd_step()) __wfe();
+        STAT_END(s_wait_us);
+    }
     s_ring[s_ring_head % RING] = *l;
     __dmb();
     s_ring_head++;
@@ -65,18 +82,21 @@ static void in_ram(on_line)(const s18_line_t *l) {
 
 // the core is about to overwrite a palette / sprite buffer: lines 1..n must be rendered
 static void in_ram(video_wait)(uint32_t n) {
-    while ((int32_t) (s_lines_done - n) < 0) __wfe();
+    while ((int32_t) (s_lines_done - n) < 0) if (!snd_step()) __wfe();
 }
 
-// ---- sound: the chip writes of each line (core 0), synthesized on core 1 ----
+// ---- sound: the chip writes of each line (core 0), synthesized on the core that has time ----
 #define SND_LINES 1024                  // ~4 frames of lines
-#define SND_EVS 2048                    // when full, core 0 waits for core 1 (nothing is lost)
+#define SND_EVS 2048                    // when full, core 0 synthesizes some (nothing is lost)
 static uint8_t s_snd_line_n[SND_LINES];
 static s18_snd_ev_t s_snd_ev[SND_EVS];
+#define SND_LAG 160                     // lines (11 ms; the audio output has 32 ms queued)
 static volatile uint32_t s_sl_head, s_sl_tail, s_se_head, s_se_tail;
+static spin_lock_t *s_snd_lock;         // one core at a time, in order
 
 static void in_ram(on_events)(const s18_snd_ev_t *ev, int n) {
-    while (s_sl_head - s_sl_tail >= SND_LINES || s_se_head - s_se_tail + (uint32_t) n > SND_EVS) __wfe();
+    while (s_sl_head - s_sl_tail >= SND_LINES || s_se_head - s_se_tail + (uint32_t) n > SND_EVS)
+        if (!snd_step()) __wfe();
     const uint32_t h = s_se_head;
     for (int i = 0; i < n; i++) s_snd_ev[(h + (uint32_t) i) % SND_EVS] = ev[i];
     s_snd_line_n[s_sl_head % SND_LINES] = (uint8_t) n;
@@ -86,9 +106,15 @@ static void in_ram(on_events)(const s18_snd_ev_t *ev, int n) {
     __sev();
 }
 
-// core 1: synthesize one queued line; 0 if none
+// synthesize one queued line; 0 if none, or if the other core is doing it
 static int in_ram(snd_step)() {
-    if (s_sl_tail == s_sl_head) return 0;
+    if (s_sl_tail == s_sl_head || !spin_try_lock_unsafe(s_snd_lock)) return 0;
+    if (s_sl_tail == s_sl_head) {           // the other core just did the last one
+        spin_unlock_unsafe(s_snd_lock);
+        return 0;
+    }
+    STAT_BEGIN();
+    __dmb();
     const int n = s_snd_line_n[s_sl_tail % SND_LINES];
     const uint32_t e = s_se_tail % SND_EVS;
     static s18_snd_ev_t tmp[256];
@@ -99,13 +125,17 @@ static int in_ram(snd_step)() {
     }
     s18_snd_render_line(ev, n);
     __dmb();
-    s_se_tail += (uint32_t) n;
-    s_sl_tail++;
+    s_se_tail = s_se_tail + (uint32_t) n;
+    s_sl_tail = s_sl_tail + 1;
+#ifdef RETROPICO_S18_STATS
+    STAT_END(s_snd_us[get_core_num()]);
+#endif
+    spin_unlock_unsafe(s_snd_lock);
     __sev();
     return 1;
 }
 
-// synthesized samples (core 1) -> audio output (core 0, loop(): played straight from the ring)
+// synthesized samples (either core) -> audio output (core 0, loop(): played straight from the ring)
 #define AUDIO_RING 2048                 // stereo frames, power of two (64 ms, ~4 frames)
 static int16_t s_audio_ring[AUDIO_RING * 2];
 static volatile uint32_t s_ar_head, s_ar_tail;
@@ -135,7 +165,7 @@ static void in_ram(audio_play)(Audio *audio) {
     s_ar_tail = t + n;
 }
 
-// a line waiting for the LCD DMA: synthesize sound meanwhile (core 1 only: single consumer)
+// a line waiting for the LCD DMA: synthesize sound meanwhile
 static void in_ram(lcd_idle)() {
     if (get_core_num() == 1) snd_step();
 }
@@ -145,10 +175,10 @@ static volatile bool s_core1_run;
 static void in_ram(core1_main)() {
     int buf = 0;
     while (s_core1_run) {
-        // sound first: it must never run dry; the picture can wait
-        while (snd_step()) {}
+        // late sound first: it must never run dry; the picture can wait
+        while (s_sl_head - s_sl_tail > SND_LAG && snd_step()) {}
         if (s_ring_tail == s_ring_head) {
-            __wfe();
+            if (!snd_step()) __wfe();
             continue;
         }
         const s18_line_t *l = &s_ring[s_ring_tail % RING];
@@ -161,7 +191,11 @@ static void in_ram(core1_main)() {
         }
         uint16_t *d = s_lcd_line[buf];      // the other one may still be on the wire
         buf ^= 1;
-        s18_render_line(l, d);
+        {
+            STAT_BEGIN();
+            s18_render_line(l, d);
+            STAT_END(s_render_us);
+        }
         d += s_crop;
         // the snapshot is used: the core may reuse it
         __dmb();
@@ -169,7 +203,9 @@ static void in_ram(core1_main)() {
         s_lines_done++;
         __sev();
         Osd::line(d, y, s_out_w);
+        STAT_BEGIN();
         display->put(d, (uint32_t) s_out_w);
+        STAT_END(s_lcd_us);
     }
     s_core->getDisplay()->flush();
     s_core1_run = true;     // acknowledge the stop
@@ -325,6 +361,7 @@ bool S18Pico::loadRom(const Io::File &file) {
     getDisplay()->clear();
 #ifdef PICO_BUILD
     getDisplay()->flush();
+    s_snd_lock = spin_lock_init((uint) spin_lock_claim_unused(true));
     st7789_idle = lcd_idle;
     s_core1_run = true;
     multicore_reset_core1();
@@ -384,12 +421,17 @@ bool in_ram(S18Pico::loop)() {
     const uint32_t frame_us = s18_frame_us();
     if (!deadline) deadline = time_us_64() + frame_us;
     render = !(frameskip() && late && render);
-    s18_run_frame(render, on_line);
+    {
+        STAT_BEGIN();
+        s18_run_frame(render, on_line);
+        STAT_END(s_emu_us);
+    }
     if (render) frameDrawn();       // pictures drawn (fps: frames emulated)
     static uint64_t t_last;     // the previous frame's end
     const uint64_t t = time_us_64();
     if (t < deadline) {
-        busy_wait_until(from_us_since_boot(deadline));
+        // early: catch up with the sound
+        while (time_us_64() < deadline) if (!snd_step()) tight_loop_contents();
         late = false;
     } else {
         // a whole frame of slack: the audio output paces the loop per buffer (up to ~8 ms at a time),
@@ -404,6 +446,20 @@ bool in_ram(S18Pico::loop)() {
     deadline += frame_us;
     t_last = t;
     audio_play(getAudio());
+#ifdef RETROPICO_S18_STATS
+    static int frames, drawn;
+    drawn += render;
+    if (++frames == 300) {
+        const float k = 1.0f / 1000.0f / (float) frames;
+        printf("S18Pico: ms/frame: core 0 emulation %.2f (waits for core 1 %.2f), sound %.2f | core 1 picture "
+               "%.2f, LCD wait %.2f, sound %.2f (%i drawn, %lu MHz)\r\n",
+               (double) ((float) s_emu_us * k), (double) ((float) s_wait_us * k), (double) ((float) s_snd_us[0] * k),
+               (double) ((float) s_render_us * k), (double) ((float) s_lcd_us * k), (double) ((float) s_snd_us[1] * k),
+               drawn, (unsigned long) (clock_get_hz(clk_sys) / 1000000));
+        s_emu_us = s_wait_us = s_render_us = s_lcd_us = s_snd_us[0] = s_snd_us[1] = 0;
+        frames = drawn = 0;
+    }
+#endif
 #else
     s_audio_frames = 0;
     s18_run_frame(1, on_line);

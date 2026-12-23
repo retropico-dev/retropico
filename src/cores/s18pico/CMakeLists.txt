@@ -20,6 +20,10 @@ set(S18_INCLUDES
 set(S18_FLAGS
         -DMB_S18PICO
 )
+option(RETROPICO_S18_STATS "System 18 core: print the time spent on each core" OFF)
+if (RETROPICO_S18_STATS)
+    list(APPEND S18_FLAGS -DRETROPICO_S18_STATS=1)
+endif ()
 
 ####################
 # s18pico binary
