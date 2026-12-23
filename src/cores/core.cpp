@@ -66,7 +66,7 @@ bool Core::loop() {
 // picture straight to the LCD, redrawn only when something changes.
 
 namespace {
-    enum MenuItem { Resume, SaveState, LoadState, AutoLoad, Frameskip, ShowFps, Volume, Quit, MenuCount };
+    enum MenuItem { Resume, SaveState, LoadState, AutoLoad, Frameskip, ShowFps, Screen, Volume, Quit, MenuCount };
 }
 
 static const char *menuLabel(int item) {
@@ -77,6 +77,7 @@ static const char *menuLabel(int item) {
         case AutoLoad: return "AUTO LOAD STATE";
         case Frameskip: return "FRAMESKIP";
         case ShowFps: return "SHOW FPS";
+        case Screen: return "SCREEN";
         case Volume: return "VOLUME";
         default: return "QUIT GAME";
     }
@@ -90,12 +91,15 @@ bool Core::gameMenu() {
     display->flush();
 #endif
     const bool big = Theme::big;
+    // the lines of this core
+    int items[MenuCount], count = 0;
+    for (int i = 0; i < MenuCount; i++) if (i != Screen || screenMode()) items[count++] = i;
     const int16_t rowH = big ? 16 : 11;
     const int16_t pw = (int16_t) std::min<int>(Theme::W - 16, big ? 220 : 200);
     const int16_t titleH = big ? 26 : 14;
-    const int16_t ph = (int16_t) (titleH + MenuCount * rowH + (big ? 22 : 14));
+    const int16_t ph = (int16_t) (titleH + count * rowH + (big ? 22 : 14));
     const int16_t px = (int16_t) ((Theme::W - pw) / 2), py = (int16_t) ((Theme::H - ph) / 2);
-    int index = Resume, slot = p_config->getStateSlot(), batteryLevel = -1;
+    int line = 0, slot = p_config->getStateSlot(), batteryLevel = -1;
     std::string status;
     bool done = false, quit = false, redraw = true, firstDraw = true;
     uint16_t old = getInput()->getRawButtons();     // START + SELECT: wait for their release
@@ -112,6 +116,7 @@ bool Core::gameMenu() {
             case AutoLoad: return p_config->getAutoLoadState() ? "ON" : "OFF";
             case Frameskip: return m_frameskip ? "AUTO" : "OFF";
             case ShowFps: return p_config->getShowFps() ? "ON" : "OFF";
+            case Screen: return screenMode();
             case Volume: return std::to_string(p_audio->getVolume()) + "%";
             default: return "";
         }
@@ -130,16 +135,16 @@ bool Core::gameMenu() {
             if (batteryLevel >= 0)
                 Theme::battery((int16_t) (px + pw - 8 - Theme::batteryWidth()), (int16_t) (py + (big ? 9 : 2)), batteryLevel);
             Theme::gradientLine((int16_t) (px + 6), (int16_t) (py + titleH - 3), (int16_t) (pw - 12), NeonPink, NeonCyan);
-            for (int i = 0; i < MenuCount; i++) {
+            for (int i = 0; i < count; i++) {
                 const int16_t y = (int16_t) (py + titleH + i * rowH);
                 const int16_t ty = (int16_t) (y + (rowH - Theme::CH) / 2);
-                const bool sel = i == index;
+                const bool sel = i == line;
                 if (sel) {
                     display->fillRect((int16_t) (px + 4), y, (int16_t) (pw - 8), (int16_t) (rowH - 1), SelectBg);
                     display->fillRect((int16_t) (px + 4), y, 2, (int16_t) (rowH - 1), NeonCyan);
                 }
-                Theme::text((int16_t) (px + 12), ty, menuLabel(i), sel ? TextLight : TextDim);
-                const std::string v = value(i);
+                Theme::text((int16_t) (px + 12), ty, menuLabel(items[i]), sel ? TextLight : TextDim);
+                const std::string v = value(items[i]);
                 if (!v.empty()) {
                     const bool arrows = sel;
                     const int16_t rx = (int16_t) (px + pw - 10);
@@ -185,8 +190,9 @@ bool Core::gameMenu() {
         old = raw;
         if (!pressed) continue;
         redraw = true;
-        if (pressed & Input::Button::UP) index = (index + MenuCount - 1) % MenuCount;
-        else if (pressed & Input::Button::DOWN) index = (index + 1) % MenuCount;
+        const int index = items[line];
+        if (pressed & Input::Button::UP) line = (line + count - 1) % count;
+        else if (pressed & Input::Button::DOWN) line = (line + 1) % count;
         else if (pressed & (Input::Button::LEFT | Input::Button::RIGHT)) {
             const int dir = pressed & Input::Button::LEFT ? -1 : 1;
             if (index == SaveState || index == LoadState) {
@@ -199,6 +205,8 @@ bool Core::gameMenu() {
                 p_config->setFrameskip(m_frameskip);
             } else if (index == ShowFps) {
                 p_config->setShowFps(!p_config->getShowFps());
+            } else if (index == Screen) {
+                nextScreenMode();
             } else if (index == Volume) {
                 const int v = std::max(0, std::min<int>(p_audio->getVolumeMax(), p_audio->getVolume() + dir * 10));
                 p_audio->setVolume((uint8_t) v);
@@ -222,6 +230,8 @@ bool Core::gameMenu() {
                 }
             } else if (index == AutoLoad) {
                 p_config->setAutoLoadState(!p_config->getAutoLoadState());
+            } else if (index == Screen) {
+                nextScreenMode();
             } else if (index == Frameskip || index == ShowFps) {
                 if (index == Frameskip) {
                     m_frameskip = !m_frameskip;

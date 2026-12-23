@@ -80,6 +80,7 @@ void Config::load(const Data &data, int32_t len) {
         m_data.frameskip = data.frameskip != 0;
         m_data.show_fps = data.show_fps != 0;
         m_data.neo_mode = data.neo_mode != 0;
+        m_data.lynx_tall = data.lynx_tall == 1;
         m_data.state_slot = data.state_slot < 4 ? data.state_slot : 0;
         memcpy(m_data.arcade_filter, data.arcade_filter, sizeof(m_data.arcade_filter));     // checked by the ui (filer)
     }

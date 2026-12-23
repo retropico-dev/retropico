@@ -129,6 +129,12 @@ namespace retropico {
         }
 
     protected:
+        // cores with several picture sizes: the current one's name for the in-game menu (nullptr: no such
+        // line in the menu), and the switch to the next one (the screen is cleared when the menu closes)
+        [[nodiscard]] virtual const char *screenMode() const { return nullptr; }
+
+        virtual void nextScreenMode() {}
+
         // the in-game menu (START + SELECT): false to quit the game
         bool gameMenu();
 

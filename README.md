@@ -61,6 +61,9 @@ linked at its own flash offset. Only one of them runs at a time; switching is a 
    it was left. **START + SELECT** opens the in-game menu (state slots, auto load state, frameskip, fps,
    volume); QUIT GAME there writes the save state and reboots into the UI.
 
+**Atari Lynx screen**: 320x204 (2x) on a 320x240 display. On a 240x240 one, 240x153 (the right proportions), or
+240x204 with SCREEN = TALL in the in-game menu (less black, but everything is a third taller).
+
 **Battery**: on boards that can read the battery voltage (see the pinout table), the UI header and the
 in-game menu show its level, in 6 squares (LiPo voltages: about 4.03 V and more is full, under 3.5 V is empty).
 

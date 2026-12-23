@@ -60,6 +60,11 @@ namespace retropico {
 
         void setNeoMode(uint8_t mode) { m_data.neo_mode = mode ? 1 : 0; }
 
+        // Lynx on a 240 px wide screen: every line twice (240x204) instead of the right proportions (240x153)
+        bool getLynxTall() { return m_data.lynx_tall != 0; }
+
+        void setLynxTall(bool on) { m_data.lynx_tall = on ? 1 : 0; }
+
         // in-game save state slot (0 = the automatic one, resumed by A)
         uint8_t getStateSlot() { return m_data.state_slot; }
 
@@ -88,7 +93,8 @@ namespace retropico {
             uint8_t neo_mode = 0;
             uint8_t state_slot = 0;
             char arcade_filter[4] = {};     // arcade games shown: this extension's, all if empty
-            uint8_t reserved[5] = {};       // (3 were the SD / CPU clocks, now set in the bootloader)
+            uint8_t reserved[4] = {};       // (3 were the SD / CPU clocks, now set in the bootloader)
+            uint8_t lynx_tall = 0;
         };
 
         void load(const Data &data, int32_t len);

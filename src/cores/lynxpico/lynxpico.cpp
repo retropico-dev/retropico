@@ -2,7 +2,7 @@
 // lynxpico (Atari Lynx) core for retropico (RP2040, RP2350 and Linux)
 //
 // Pico: core 0 runs the emulation (65SC02, Mikey, Suzy); each displayed row (4-bit pixels and the palette)
-// goes into a small ring, core 1 turns it into colours, scales it by 1.5 (240 x 153, centred) and streams
+// goes into a small ring, core 1 turns it into colours, scales it (see set_screen, centred) and streams
 // it straight to the LCD (direct draw, no frame buffer).
 // Linux: rows are scaled inline and flipped at the end of the frame.
 //
@@ -31,14 +31,37 @@ using namespace p2d;
 
 #define LYNX_AUDIO_RATE 32000
 #define LYNX_AUDIO_MAX_FRAMES 2048  // per emulated frame (~534, up to 1280 for a 40 ms frame)
-#define OUT_W (LYNX_W * 3 / 2)      // 240 x 153: the picture scaled by 1.5
-#define OUT_H (LYNX_H * 3 / 2)
+#define OUT_MAX_W (LYNX_W * 2)
 
 static LynxPico *s_core;
 static int s_disp_w, s_disp_h;
 
-// 1.5x: every pair of pixels becomes three (the middle one blends them when they differ)
+// Picture on the screen: 320x204 (2x) when it fits, else 240 wide (1.5x): 153 lines (every other line
+// twice: the right proportions) or, "tall", 204 (every line twice, less of the screen left black)
+struct Screen {
+    int16_t x, y;
+    uint16_t w, h;
+    bool twice;     // every line is sent twice, not only the even ones
+};
+static Screen s_screen;
+
+static bool screen_2x() { return s_disp_w >= LYNX_W * 2 && s_disp_h >= LYNX_H * 2; }
+
+// only while core 1 is stopped
+static void set_screen(bool tall) {
+    s_screen.twice = tall || screen_2x();
+    s_screen.w = screen_2x() ? LYNX_W * 2 : LYNX_W * 3 / 2;
+    s_screen.h = s_screen.twice ? LYNX_H * 2 : LYNX_H * 3 / 2;
+    s_screen.x = (int16_t) ((s_disp_w - s_screen.w) / 2);
+    s_screen.y = (int16_t) ((s_disp_h - s_screen.h) / 2);
+}
+
+// 2x: every pixel twice. 1.5x: every pair of pixels becomes three (the middle one blends them when they differ)
 static void in_ram(scale_row)(uint16_t *d, const uint16_t *s) {
+    if (s_screen.w == LYNX_W * 2) {
+        for (int x = 0; x < LYNX_W; x++, d += 2) d[0] = d[1] = s[x];
+        return;
+    }
     for (int x = 0; x < LYNX_W; x += 2, s += 2, d += 3) {
         const uint16_t a = s[0], b = s[1];
         d[0] = a;
@@ -63,7 +86,7 @@ static void in_ram(on_audio)(const int16_t *lr, int frames) {
 static lynx_line_t s_ring[RING];
 static volatile uint32_t s_head, s_tail;
 static volatile bool s_core1_run;
-static uint16_t __attribute__((aligned(4))) s_out[2][OUT_W];
+static uint16_t __attribute__((aligned(4))) s_out[2][OUT_MAX_W];
 
 // core 0: room for a displayed line (waits while the ring is full), then queue it
 static lynx_line_t *in_ram(line_get)(int) {
@@ -77,10 +100,11 @@ static void in_ram(line_put)(lynx_line_t *) {
     __sev();
 }
 
-// core 1: scale queued rows and send them, in order (even rows twice)
+// core 1: scale queued rows and send them, in order
 static void in_ram(core1_main)() {
     Display *display = s_core->getDisplay();
     static uint16_t px[LYNX_W];
+    const int w = s_screen.w;
     int buf = 0;
     while (s_core1_run || s_tail != s_head) {
         if (s_tail == s_head) {
@@ -92,8 +116,7 @@ static void in_ram(core1_main)() {
         const int y = line->y;
         if (y == 0) {
             display->flush();   // previous frame's last row is on the wire
-            display->setDisplayBounds((int16_t) ((s_disp_w - OUT_W) / 2), (int16_t) ((s_disp_h - OUT_H) / 2),
-                                      OUT_W, OUT_H);
+            display->setDisplayBounds(s_screen.x, s_screen.y, s_screen.w, s_screen.h);
         }
         uint16_t *dst = s_out[buf];
         buf ^= 1;
@@ -103,9 +126,9 @@ static void in_ram(core1_main)() {
         s_tail = s_tail + 1;
         __sev();
         scale_row(dst, px);
-        Osd::line(dst, y, OUT_W);
-        display->put(dst, OUT_W);
-        if (!(y & 1)) display->put(dst, OUT_W);
+        Osd::line(dst, y, w);
+        display->put(dst, w);
+        if (s_screen.twice || !(y & 1)) display->put(dst, w);
     }
     display->flush();
     s_core1_run = true;     // acknowledge the stop
@@ -137,14 +160,14 @@ static void core1_flash_resume() {
     multicore_launch_core1(core1_main);
 }
 #else
-static uint16_t s_row[OUT_W];
+static uint16_t s_row[OUT_MAX_W];
 
 static void on_line(int y, const uint16_t *px) {
     scale_row(s_row, px);
-    const int16_t x0 = (int16_t) ((s_disp_w - OUT_W) / 2), y0 = (int16_t) ((s_disp_h - OUT_H) / 2 + (y * 3 + (y & 1)) / 2);
-    for (int r = 0; r < (y & 1 ? 1 : 2); r++) {
-        s_core->getDisplay()->setCursor(x0, (int16_t) (y0 + r));
-        s_core->getDisplay()->put(s_row, OUT_W);
+    const int y0 = s_screen.y + (s_screen.twice ? y * 2 : (y * 3 + (y & 1)) / 2);
+    for (int r = 0; r < (s_screen.twice || !(y & 1) ? 2 : 1); r++) {
+        s_core->getDisplay()->setCursor(s_screen.x, (int16_t) (y0 + r));
+        s_core->getDisplay()->put(s_row, s_screen.w);
     }
 }
 #endif
@@ -153,7 +176,19 @@ LynxPico::LynxPico(const Display::Settings &displaySettings) : Core(displaySetti
     s_core = this;
     s_disp_w = displaySettings.displaySize.x;
     s_disp_h = displaySettings.displaySize.y;
+    set_screen(p_config->getLynxTall());
     getAudio()->setup(LYNX_AUDIO_RATE, LYNX_AUDIO_MAX_FRAMES);
+}
+
+// in-game menu (core 1 is stopped): only the 240 px wide screens have a choice
+const char *LynxPico::screenMode() const {
+    if (screen_2x()) return nullptr;
+    return p_config->getLynxTall() ? "TALL" : "NORMAL";
+}
+
+void LynxPico::nextScreenMode() {
+    p_config->setLynxTall(!p_config->getLynxTall());
+    set_screen(p_config->getLynxTall());
 }
 
 // ---- battery RAM (.srm: raw bytes, like other emulators) ----

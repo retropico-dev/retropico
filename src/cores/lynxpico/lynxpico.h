@@ -17,6 +17,11 @@ namespace retropico {
         void close() override;
 
         bool loadRom(const p2d::Io::File &file) override;
+
+    protected:
+        [[nodiscard]] const char *screenMode() const override;
+
+        void nextScreenMode() override;
     };
 }
 
