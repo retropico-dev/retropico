@@ -48,78 +48,58 @@ static void in_ram(on_audio)(const int16_t *lr, int frames) {
     s_audio_frames += frames;
 }
 
-// fit a line of w pixels to win_w pixels (centre, crop or scale down)
-static void in_ram(fit_line)(uint16_t *d, const uint16_t *s, int w, int win_w) {
-    if (w <= win_w) {
-        const int pad = (win_w - w) / 2;
-        for (int x = 0; x < pad; x++) d[x] = 0;
-        for (int x = 0; x < w; x++) d[pad + x] = s[x];
-        for (int x = pad + w; x < win_w; x++) d[x] = 0;
-    } else if (w * 4 <= win_w * 5) {
-        s += (w - win_w) / 2;
-        for (int x = 0; x < win_w; x++) d[x] = s[x];
-    } else {
-        const uint32_t step = ((uint32_t) w << 16) / (uint32_t) win_w;
-        uint32_t p = 0;
-        for (int x = 0; x < win_w; x++, p += step) d[x] = s[p >> 16];
-    }
-}
-
 #ifdef PICO_BUILD
-// line ring: core 0 -> core 1
-#define RING 8
-static uint16_t __attribute__((aligned(4))) s_ring_px[RING][PCE_MAX_W];
-static uint16_t s_ring_w[RING];
-static uint8_t s_ring_y[RING];
-static volatile uint32_t s_head, s_tail;
+// Core 1 draws the lines the emulation queues (pce_async) and sends them to the lcd: a line is drawn
+// while the previous one is on the wire (dma).
 static volatile bool s_core1_run;
-static uint16_t __attribute__((aligned(4))) s_lines[2][PCE_MAX_W];
+static uint16_t __attribute__((aligned(4))) s_lines[2][PCE_LINE_BUF];
 
-// core 0: queue a drawn line (waits while the ring is full)
-static void in_ram(on_line)(int y, const uint16_t *px, int w) {
-    while (s_head - s_tail >= RING) __wfe();
-    const uint32_t i = s_head % RING;
-    uint32_t *d = reinterpret_cast<uint32_t *>(s_ring_px[i]);     // word copy: memcpy is in flash
-    const auto *s = reinterpret_cast<const uint32_t *>(px);
-    for (int x = 0; x < w / 2; x++) d[x] = s[x];
-    s_ring_w[i] = (uint16_t) w;
-    s_ring_y[i] = (uint8_t) y;
-    __dmb();
-    s_head = s_head + 1;
-    __sev();
+// fit a drawn line of w pixels to win_w pixels, in its buffer: crop, scale down or centre
+static uint16_t *in_ram(fit_line)(uint16_t *s, int w, int win_w) {
+    if (w == win_w) return s;
+    if (w < win_w) {
+        // narrower than the first line of the picture
+        const int pad = (win_w - w) / 2;
+        for (int x = w - 1; x >= 0; x--) s[pad + x] = s[x];
+        for (int x = 0; x < pad; x++) s[x] = 0;
+        for (int x = pad + w; x < win_w; x++) s[x] = 0;
+        return s;
+    }
+    if (w * 4 <= win_w * 5) return s + (w - win_w) / 2;
+    const uint32_t step = ((uint32_t) w << 16) / (uint32_t) win_w;
+    uint32_t p = 0;
+    for (int x = 0; x < win_w; x++, p += step) s[x] = s[p >> 16];
+    return s;
 }
 
-// core 1: fit queued lines and send them, in order
 static void in_ram(core1_main)() {
     Display *display = s_core->getDisplay();
     int buf = 0, win_w = s_disp_w;
-    while (s_core1_run || s_tail != s_head) {
-        if (s_tail == s_head) {
+    while (s_core1_run || pce_lines_queued()) {
+        const pce_line_t *l = pce_line_get();
+        if (!l) {
             __wfe();
             continue;
         }
-        const uint32_t i = s_tail % RING;
-        const int y = s_ring_y[i], w = s_ring_w[i];
+        const int y = l->y, w = l->w;
         if (y == 0) {
             display->flush();   // previous frame's last line is on the wire
             win_w = w < s_disp_w ? w : s_disp_w;
             display->setDisplayBounds((int16_t) ((s_disp_w - win_w) / 2), (int16_t) ((s_disp_h - PCE_H) / 2),
                                       (int16_t) win_w, PCE_H);
         }
-        uint16_t *dst = s_lines[buf];
+        uint16_t *dst = pce_line_draw(l, s_lines[buf]);
+        pce_line_done();        // the emulation may change what it showed
         buf ^= 1;
-        // the other buffer may still be on the wire
-        fit_line(dst, s_ring_px[i], w, win_w);
-        __dmb();
-        s_tail = s_tail + 1;
-        __sev();
+        dst = fit_line(dst, w, win_w);
         Osd::line(dst, y, win_w);
-        display->put(dst, (uint32_t) win_w);
+        display->put(dst, (uint32_t) win_w);    // waits for the previous line
     }
     display->flush();
     s_core1_run = true;     // acknowledge the stop
     while (true) __wfe();
 }
+
 static void core1_stop() {
     if (!s_core1_run) return;
     s_core1_run = false;    // core 1 sends what is queued, then acknowledges
@@ -145,6 +125,23 @@ static void core1_flash_resume() {
     multicore_launch_core1(core1_main);
 }
 #else
+// fit a line of w pixels to win_w pixels (centre, crop or scale down)
+static void fit_line(uint16_t *d, const uint16_t *s, int w, int win_w) {
+    if (w <= win_w) {
+        const int pad = (win_w - w) / 2;
+        for (int x = 0; x < pad; x++) d[x] = 0;
+        for (int x = 0; x < w; x++) d[pad + x] = s[x];
+        for (int x = pad + w; x < win_w; x++) d[x] = 0;
+    } else if (w * 4 <= win_w * 5) {
+        s += (w - win_w) / 2;
+        for (int x = 0; x < win_w; x++) d[x] = s[x];
+    } else {
+        const uint32_t step = ((uint32_t) w << 16) / (uint32_t) win_w;
+        uint32_t p = 0;
+        for (int x = 0; x < win_w; x++, p += step) d[x] = s[p >> 16];
+    }
+}
+
 static uint16_t s_line[PCE_MAX_W];
 static int s_win_w;
 
@@ -228,7 +225,9 @@ bool PCEPico::loadRom(const Io::File &file) {
     m_sramPath = getSavesPath(Pce) + "/" + Utility::removeExt(Utility::baseName(m_romName)) + ".srm";
     m_savePath = Utility::replace(m_sramPath, ".srm", ".sav");
 
+#ifndef PICO_BUILD
     pce_video_line = on_line;
+#endif
     pce_audio_out = on_audio;
     pce_audio_rate = PCE_AUDIO_RATE;
     const auto rom = reinterpret_cast<const uint8_t *>(file.getPtr());
@@ -246,7 +245,7 @@ bool PCEPico::loadRom(const Io::File &file) {
     getDisplay()->clear();
 #ifdef PICO_BUILD
     getDisplay()->flush();
-    s_head = s_tail = 0;
+    pce_async = 1;
     s_core1_run = true;
     multicore_reset_core1();
     multicore_launch_core1(core1_main);
