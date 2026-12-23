@@ -37,6 +37,7 @@ extern "C" {
 #include "hardware/sync.h"
 #include "st7789.h"
 #ifdef MB_CPS2PICO
+#include "hardware/dma.h"
 #include "hardware/structs/xip_ctrl.h"
 extern "C" {
 #include "psram.h"
@@ -191,6 +192,56 @@ static void in_ram(lcd_idle)() {
     if (get_core_num() == 1) snd_step();
 }
 
+#ifdef MB_CPS2PICO
+// ---- graphics read-ahead (cps2.h): two DMA channels read the listed blocks through the cache, so that they are
+// there when core 1 draws them. "ctrl" gives the next address to "data", which reads 16 bytes to nowhere and
+// starts "ctrl" again, until a null address (it starts nothing).
+static int s_pf_ctrl = -1, s_pf_data;
+static uint32_t s_pf_end;               // index of the null ending the blocks given to the DMA
+static uint32_t s_pf_sink;
+
+static __force_inline bool pf_stopped() {
+    // in this order: once the null was read nothing moves any more
+    return dma_hw->ch[s_pf_ctrl].read_addr == (uintptr_t) &cps2_pf_list[(s_pf_end + 1) % CPS2_PF_SIZE]
+           && !dma_channel_is_busy((uint) s_pf_ctrl);
+}
+
+static void in_ram(pf_kick)() {
+    const uint32_t start = s_pf_end + 1, head = cps2_pf_head;
+    if (head == start || !pf_stopped()) return;     // still reading: with the next kick
+    cps2_pf_list[head % CPS2_PF_SIZE] = 0;
+    __dmb();
+    s_pf_end = head;
+    cps2_pf_head = head + 1;
+    cps2_pf_limit = start + CPS2_PF_SIZE - 1;
+    dma_hw->ch[s_pf_ctrl].al3_read_addr_trig = (uintptr_t) &cps2_pf_list[start % CPS2_PF_SIZE];
+}
+
+static void pf_init() {
+    if (s_pf_ctrl >= 0) return;
+    s_pf_ctrl = dma_claim_unused_channel(false);
+    s_pf_data = dma_claim_unused_channel(false);
+    if (s_pf_ctrl < 0 || s_pf_data < 0) {
+        printf("CPS2: no DMA channel left, no read-ahead\r\n");
+        if (s_pf_ctrl >= 0) dma_channel_unclaim((uint) s_pf_ctrl);
+        s_pf_ctrl = -1;
+        return;
+    }
+    dma_channel_config c = dma_channel_get_default_config((uint) s_pf_data);
+    channel_config_set_write_increment(&c, false);
+    channel_config_set_chain_to(&c, (uint) s_pf_ctrl);
+    dma_channel_configure((uint) s_pf_data, &c, &s_pf_sink, nullptr, 4, false);
+    c = dma_channel_get_default_config((uint) s_pf_ctrl);
+    channel_config_set_write_increment(&c, false);
+    channel_config_set_ring(&c, false, __builtin_ctz(sizeof(cps2_pf_list)));
+    s_pf_end = 0;
+    dma_channel_configure((uint) s_pf_ctrl, &c, &dma_hw->ch[s_pf_data].al3_read_addr_trig, &cps2_pf_list[1], 1, false);
+    cps2_pf_head = 1;
+    cps2_pf_limit = CPS2_PF_SIZE;
+    cps2_pf_kick = pf_kick;
+}
+#endif
+
 static volatile bool s_core1_run;
 #ifdef RETROPICO_CPS2_STATS
 static uint32_t s_core1_us;             // core 1 drawing
@@ -222,6 +273,9 @@ static void in_ram(core1_main)() {
 #ifdef RETROPICO_CPS2_STATS
         s_core1_us += time_us_32() - r0;
 #endif
+#ifdef MB_CPS2PICO
+        if (s_pf_ctrl >= 0) pf_kick();      // what was listed last, if the DMA was still busy
+#endif
         Display *display = s_core->getDisplay();
         if (y == 0) {
             display->flush();   // previous frame's last line is on the wire
@@ -252,6 +306,10 @@ static void core1_stop() {
     __sev();
     while (!s_core1_run) tight_loop_contents();
     multicore_reset_core1();
+#ifdef MB_CPS2PICO
+    // the flash may be written next: no read left
+    if (s_pf_ctrl >= 0) while (!pf_stopped()) tight_loop_contents();
+#endif
     s_core1_run = false;
 }
 
@@ -355,6 +413,9 @@ static bool store_setup(const cps_pack_t *h, uint32_t size, const std::string &p
     if (!store.mem) n = 0;
     store.size = (uint32_t) n;
     store.us = now_us;
+#ifdef MB_SMALLOC
+    store.fast_alloc = smalloc;     // (malloc would use the PSRAM when little SRAM is left)
+#endif
     if (ext) {
         // FatFs fast seek: a cluster link map, so the random reads don't walk the FAT chain
         static DWORD clmt[128];
@@ -508,6 +569,12 @@ bool CPSPico::loadRom(const Io::File &file) {
     getDisplay()->flush();
     st7789_idle = lcd_idle;
     if (!s_snd_lock) s_snd_lock = spin_lock_instance(spin_lock_claim_unused(true));
+#ifdef MB_CPS2PICO
+    pf_init();
+#ifdef RETROPICO_CPS2_STATS
+    cps_cycles = now_us;
+#endif
+#endif
     s_core1_run = true;
     multicore_reset_core1();
     multicore_launch_core1(core1_main);
@@ -529,6 +596,10 @@ static void stats(uint32_t emu) {
            "cache hits %.2f%%, %lu misses/frame\r\n", emu_us / 600000.0, s_sd_us / 600000.0, s_core1_us / 600000.0,
            (n.pages - prev.pages) / 600.0, (unsigned long) (n.late - prev.late),
            acc ? 100.0 * hit / acc : 0.0, (unsigned long) ((acc - hit) / 600));
+    printf("CPS2: core 1 ms/frame: scroll 1 %.2f, scroll 2 %.2f, scroll 3 %.2f, sprites %.2f, sprite lists %.2f; "
+           "sound (both cores) %.2f\r\n", cps_prof[3] / 600000.0, cps_prof[4] / 600000.0, cps_prof[5] / 600000.0,
+           cps_prof[6] / 600000.0, cps_prof[7] / 600000.0, cps_prof[2] / 600000.0);
+    memset(cps_prof, 0, sizeof(cps_prof));
     prev = n;
     xip_ctrl_hw->ctr_hit = xip_ctrl_hw->ctr_acc = 0;
     frames = emu_us = s_sd_us = s_core1_us = 0;
