@@ -40,7 +40,7 @@
 #elif MB_LYNXPICO
 #include "lynxpico.h"
 #define MBCore LynxPico
-#elif MB_CPSPICO
+#elif defined(MB_CPSPICO) || defined(MB_CPS2PICO)
 #include "cpspico.h"
 #define MBCore CPSPico
 #elif MB_TOKIPICO

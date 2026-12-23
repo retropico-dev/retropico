@@ -19,7 +19,7 @@
 using namespace retropico;
 using namespace p2d;
 
-#if defined(MB_SMSPICO) || defined(MB_MDPICO) || defined(MB_SNESPICO) || defined(MB_NESPICO) || defined(MB_PCEPICO) || defined(MB_GBPICO) || defined(MB_NGPPICO) || defined(MB_LYNXPICO) || defined(MB_CPSPICO) || defined(MB_TOKIPICO) || defined(MB_KONPICO) || defined(MB_S18PICO) || defined(MB_NEOPICO)
+#if defined(MB_SMSPICO) || defined(MB_MDPICO) || defined(MB_SNESPICO) || defined(MB_NESPICO) || defined(MB_PCEPICO) || defined(MB_GBPICO) || defined(MB_NGPPICO) || defined(MB_LYNXPICO) || defined(MB_CPSPICO) || defined(MB_CPS2PICO) || defined(MB_TOKIPICO) || defined(MB_KONPICO) || defined(MB_S18PICO) || defined(MB_NEOPICO)
 // direct draw: lines are streamed to the display (cropped to its width)
 static Display::Settings ds{
     .displaySize = {DISPLAY_WIDTH, DISPLAY_HEIGHT},

@@ -155,17 +155,18 @@ std::string Filer::getPositionText() const {
     return std::to_string(m_index + 1) + "/" + std::to_string(count());
 }
 
-// The part of a rom that goes to flash: all of it, except a big Neo Geo or System 18 pack, which has a
+// The part of a rom that goes to flash: all of it, except a big Neo Geo, CPS2 or System 18 pack, which has a
 // second part at ext_off: only its first ext_off bytes, the core reads the rest from the sd card.
 static uint32_t flashLength(const std::string &sdPath) {
     const Io::File f(sdPath);
     const uint32_t size = f.getLength();
-    uint8_t hdr[8 + 4 + 16 + 96 + 80 + 16];         // neo_pack_t up to ext_off (neopico core/neo.h)
+    uint8_t hdr[244];
     if (size > sizeof(hdr) && f.read(0, sizeof(hdr), (char *) hdr) == (int32_t) sizeof(hdr)
-        && (memcmp(hdr, "NEOPAK1", 8) == 0 || memcmp(hdr, "S18PAK1", 8) == 0)) {
+        && (memcmp(hdr, "NEOPAK1", 8) == 0 || memcmp(hdr, "S18PAK1", 8) == 0 || memcmp(hdr, "CPS2PAK2", 8) == 0)) {
         uint32_t ext_off;
-        // s18_pack_t (s18pico core/s18.h): at 8 + 16 + 64 + 4 + 96 + 8
-        memcpy(&ext_off, hdr + (hdr[0] == 'S' ? 196 : sizeof(hdr) - 4), 4);
+        // where it is in neo_pack_t (neopico core/neo.h), s18_pack_t (s18pico core/s18.h) and cps_pack_t
+        // (cpspico core/cps1.h: bank_sizes[1], see core/cps2/cps2.h)
+        memcpy(&ext_off, hdr + (hdr[0] == 'S' ? 196 : hdr[0] == 'C' ? 240 : 216), 4);
         if (ext_off && ext_off < size) return ext_off;
     }
     return size;

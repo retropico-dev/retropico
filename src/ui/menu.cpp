@@ -58,7 +58,7 @@ std::string Menu::nameForCore(int core) {
 
 std::string Menu::nameForArcade(const std::string &ext) {
     static const struct { const char *ext, *name; } names[] = {
-        {"cps", "CAPCOM CPS1"}, {"kon", "KONAMI"}, {"neo", "NEO GEO"}, {"s18", "SYSTEM 18"}, {"tok", "TOKI"},
+        {"cp2", "CAPCOM CPS2"}, {"cps", "CAPCOM CPS1"}, {"kon", "KONAMI"}, {"neo", "NEO GEO"}, {"s18", "SYSTEM 18"}, {"tok", "TOKI"},
     };
     for (const auto &n: names) if (ext == n.ext) return n.name;
     // a core this version doesn't know

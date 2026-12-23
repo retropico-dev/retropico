@@ -14,6 +14,9 @@
 //           lines (384 pixels), scales them to the display (320x224, or 240x168 on a 240 pixel
 //           wide one) and streams them to the LCD (direct draw, no frame buffer).
 //   The synthesized samples go back to core 0 through a ring, for the audio output.
+// The same file built with MB_CPS2PICO is the CPS2 core (src/cores/cps2pico, sd:/cores/cp2.bin, .cp2 packs): the
+// emulator library has the same interface, plus a store for the packs' second part (on the SD card, see cps2.h).
+//
 // Linux: lines are drawn inline and flipped at the end of the frame; sound is synthesized inline.
 //
 
@@ -24,12 +27,22 @@
 
 extern "C" {
 #include "cps1.h"
+#ifdef MB_CPS2PICO
+#include "cps2.h"
+#endif
 }
 
 #ifdef PICO_BUILD
 #include "pico/multicore.h"
 #include "hardware/sync.h"
 #include "st7789.h"
+#ifdef MB_CPS2PICO
+#include "hardware/structs/xip_ctrl.h"
+extern "C" {
+#include "psram.h"
+#include "ff.h"
+}
+#endif
 #endif
 
 using namespace retropico;
@@ -179,6 +192,9 @@ static void in_ram(lcd_idle)() {
 }
 
 static volatile bool s_core1_run;
+#ifdef RETROPICO_CPS2_STATS
+static uint32_t s_core1_us;             // core 1 drawing
+#endif
 
 static void in_ram(core1_main)() {
     int buf = 0;
@@ -199,7 +215,13 @@ static void in_ram(core1_main)() {
             continue;
         }
         const uint16_t *pal;
+#ifdef RETROPICO_CPS2_STATS
+        const uint32_t r0 = time_us_32();
+#endif
         const uint16_t *s = cps_render_line_pens(l, &pal);
+#ifdef RETROPICO_CPS2_STATS
+        s_core1_us += time_us_32() - r0;
+#endif
         Display *display = s_core->getDisplay();
         if (y == 0) {
             display->flush();   // previous frame's last line is on the wire
@@ -269,6 +291,94 @@ static void on_audio(const int16_t *lr, int frames) {
 }
 #endif
 
+#ifdef MB_CPS2PICO
+// ---- the pack's second part: from its file on the SD card to the PSRAM ----
+static Io::File *s_ext_file;
+static uint32_t s_sd_us;            // stats
+#define SD_BUDGET_US 8000           // graphics reads per frame, at most (the sound queued covers it)
+
+static int ext_read(uint32_t off, uint8_t *dst, uint32_t len) {
+    // through an SRAM buffer: the SD driver stores each byte as it arrives, slow straight into the PSRAM
+    static uint8_t __attribute__((aligned(4))) bounce[4096];
+#ifdef PICO_BUILD
+    const uint32_t t0 = time_us_32();
+#endif
+    int err = 0;
+    while (len && !err) {
+        const uint32_t n = len > sizeof(bounce) ? sizeof(bounce) : len;
+        if (s_ext_file->read(off, n, reinterpret_cast<char *>(bounce)) != (int32_t) n) {
+#ifdef PICO_BUILD
+            static_cast<FIL *>(s_ext_file->getHandler())->err = 0;      // FatFs: the next reads may work
+#endif
+            err = 1;
+            break;
+        }
+        memcpy(dst, bounce, n);
+        off += n;
+        dst += n;
+        len -= n;
+    }
+#ifdef PICO_BUILD
+    s_sd_us += time_us_32() - t0;
+#endif
+    return err;
+}
+
+#ifdef PICO_BUILD
+static uint32_t in_ram(now_us)() { return time_us_32(); }
+#endif
+
+static bool store_setup(const cps_pack_t *h, uint32_t size, const std::string &path) {
+    static cps2_store_t store;
+    const uint32_t total = cps2_total(h);
+    const bool ext = size < total;
+    if (ext) {
+        s_ext_file = new Io::File(path);
+        if (!s_ext_file->isOpen() || s_ext_file->getLength() < total) {
+            printf("CPS2: %s: missing or cut\r\n", path.c_str());
+            return false;
+        }
+    }
+#ifdef PICO_BUILD
+    psram_reinit_timing();          // the PSRAM clock follows the (overclocked) system clock
+    // all of the PSRAM but 128 KB, for the allocations that don't fit in the SRAM. The allocator rounds big blocks
+    // up: what is really left is measured
+    size_t n = __psram_largest_free_block() & ~(size_t) 0xffff;
+    if (!ext && n > 0x10000) n = 0x10000;       // a pack all in flash: only the core's own block
+    while (n >= 0x10000) {
+        store.mem = static_cast<uint8_t *>(__psram_malloc(n));
+        if (store.mem && __psram_largest_free_block() >= 0x20000) break;
+        if (store.mem) __psram_free(store.mem);
+        store.mem = nullptr;
+        n -= 0x10000;
+    }
+    if (!store.mem) n = 0;
+    store.size = (uint32_t) n;
+    store.us = now_us;
+    if (ext) {
+        // FatFs fast seek: a cluster link map, so the random reads don't walk the FAT chain
+        static DWORD clmt[128];
+        auto *fp = static_cast<FIL *>(s_ext_file->getHandler());
+        clmt[0] = sizeof(clmt) / sizeof(clmt[0]);
+        fp->cltbl = clmt;
+        if (f_lseek(fp, CREATE_LINKMAP) != FR_OK) {
+            fp->cltbl = nullptr;
+            printf("CPS2: %s is fragmented, reads will be slower\r\n", path.c_str());
+        }
+    }
+#else
+    store.size = total - (ext ? size : total) + 0x20000;
+    store.mem = static_cast<uint8_t *>(malloc(store.size));
+#endif
+    store.read = ext_read;
+    store.budget_us = SD_BUDGET_US;
+    cps2_set_store(&store);
+    printf("CPS2: %lu KB in flash, %lu KB on the SD card, %lu KB of PSRAM\r\n", (unsigned long) (size >> 10),
+           (unsigned long) ((total - (ext ? size : total)) >> 10), (unsigned long) (store.size >> 10));
+    return true;
+}
+#endif
+
 CPSPico::CPSPico(const Display::Settings &displaySettings) : Core(displaySettings, Arcade) {
     s_core = this;
     s_disp_w = displaySettings.displaySize.x;
@@ -276,8 +386,13 @@ CPSPico::CPSPico(const Display::Settings &displaySettings) : Core(displaySetting
     // 384x224 scaled by 5/6 (320x224) or 5/8 x 3/4 (240x168)
     s_out_w = s_disp_w >= 320 ? 320 : 240;
     s_out_h = s_out_w == 320 ? CPS_H : CPS_H * 3 / 4;
+#ifdef MB_CPS2PICO
+    // 6 buffers (48 ms): graphics reads from the SD card can hold core 0 for a few milliseconds
+    getAudio()->setup(CPS_AUDIO_RATE, 256, 2, 6);
+#else
     // 4 output buffers of 256 frames (32 ms queued): the pool stays at 4 KB of the little RAM left
     getAudio()->setup(CPS_AUDIO_RATE, 256);
+#endif
 }
 
 // ---- save states: streamed block by block from/to the file ----
@@ -358,7 +473,19 @@ bool CPSPico::loadRom(const Io::File &file) {
 #endif
     cps_set_audio(&audio);
     const auto pack = reinterpret_cast<const uint8_t *>(file.getPtr());
+#ifdef MB_CPS2PICO
+    if (pack && memcmp(pack, "CPS2PAK2", 8) == 0
+        && !store_setup(reinterpret_cast<const cps_pack_t *>(pack), file.getLength(),
+                        getRomsPath(Arcade) + "/" + Utility::baseName(m_romName))) return false;
+#endif
     const int err = pack ? cps_load(pack, file.getLength()) : -1;
+#ifdef MB_CPS2PICO
+    if (err) {
+        printf("CPS2: could not load the pack (error %d)%s\r\n", err, err == -5 ? ": this game needs 8 MB of PSRAM" :
+               err == -1 ? ": not a .cp2 pack, or an older one: make it with cps2pack.py" : "");
+        return false;
+    }
+#endif
     if (err) {
         printf("CPSPico::loadRom: not a valid .cps pack (error %d): make one with cps1pack.py\r\n", err);
         return false;
@@ -389,6 +516,25 @@ bool CPSPico::loadRom(const Io::File &file) {
     return true;
 }
 
+#if defined(RETROPICO_CPS2_STATS) && defined(PICO_BUILD)
+// every 10 s: time per frame, SD card reads, flash / PSRAM cache
+static void stats(uint32_t emu) {
+    static uint32_t frames, emu_us;
+    static cps2_store_stats_t prev;
+    emu_us += emu;
+    if (++frames < 600) return;
+    const cps2_store_stats_t &n = cps2_store_stats;
+    const uint32_t hit = xip_ctrl_hw->ctr_hit, acc = xip_ctrl_hw->ctr_acc;
+    printf("CPS2: core 0 %.2f ms/frame (sd %.2f), core 1 drawing %.2f ms/frame; %.2f pages read/frame, %lu put off; "
+           "cache hits %.2f%%, %lu misses/frame\r\n", emu_us / 600000.0, s_sd_us / 600000.0, s_core1_us / 600000.0,
+           (n.pages - prev.pages) / 600.0, (unsigned long) (n.late - prev.late),
+           acc ? 100.0 * hit / acc : 0.0, (unsigned long) ((acc - hit) / 600));
+    prev = n;
+    xip_ctrl_hw->ctr_hit = xip_ctrl_hw->ctr_acc = 0;
+    frames = emu_us = s_sd_us = s_core1_us = 0;
+}
+#endif
+
 bool in_ram(CPSPico::loop)() {
     if (!Core::loop()) {
 #ifdef PICO_BUILD
@@ -404,9 +550,36 @@ bool in_ram(CPSPico::loop)() {
     if (buttons & Input::Button::DOWN) pad |= CPS_DOWN;
     if (buttons & Input::Button::LEFT) pad |= CPS_LEFT;
     if (buttons & Input::Button::RIGHT) pad |= CPS_RIGHT;
+#ifdef MB_CPS2PICO
+    // SELECT + A -> button 3, SELECT + B -> button 4. 6 button games: A / B -> light punch / kick, with SELECT the
+    // heavy ones. SELECT alone -> coin, inserted when it is released (START + SELECT is the in-game menu)
+    static bool select_held, select_used;
+    static int coin_frames;
+    static Clock select_clock;      // since SELECT was last seen held
+    const bool six = cps_header()->kludge == 1;
+    if (buttons & Input::Button::SELECT) {
+        if (!select_held) select_used = false;
+        select_held = true;
+        select_clock.restart();
+        if (buttons & Input::Button::B1) pad |= CPS_B3;
+        if (buttons & Input::Button::B2) pad |= six ? CPS_B6 : CPS_B4;
+        if (buttons & (Input::Button::B1 | Input::Button::B2)) select_used = true;
+    } else {
+        if (buttons & Input::Button::B1) pad |= CPS_B1;
+        if (buttons & Input::Button::B2) pad |= six ? CPS_B4 : CPS_B2;
+        // (a longer gap: the in-game menu was opened, not a coin)
+        if (select_held && !select_used && select_clock.getElapsedTime().asMilliseconds() < 150) coin_frames = 6;
+        select_held = false;
+    }
+    if (coin_frames) {
+        coin_frames--;
+        pad |= CPS_COIN;
+    }
+#else
     if (buttons & Input::Button::B1) pad |= CPS_B1;
     if (buttons & Input::Button::B2) pad |= CPS_B2;
     if (buttons & Input::Button::SELECT) pad |= CPS_COIN;
+#endif
     if (buttons & Input::Button::START) pad |= CPS_START;
     cps_set_pad(0, pad);
 
@@ -419,7 +592,13 @@ bool in_ram(CPSPico::loop)() {
     const uint32_t frame_us = cps_frame_us();
     if (!deadline) deadline = time_us_64() + frame_us;
     render = !(frameskip() && late && render);
+#ifdef RETROPICO_CPS2_STATS
+    const uint32_t e0 = time_us_32();
+#endif
     cps_run_frame(render, on_line);
+#ifdef RETROPICO_CPS2_STATS
+    stats(time_us_32() - e0);
+#endif
     if (render) frameDrawn();       // pictures drawn (fps: frames emulated)
     static uint64_t t_last;     // the previous frame's end
     const uint64_t t = time_us_64();
