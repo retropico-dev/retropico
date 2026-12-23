@@ -36,6 +36,7 @@ extern "C" {
 }
 
 #ifdef PICO_BUILD
+#include "hardware/dma.h"
 #include "hardware/structs/xip_ctrl.h"
 #include "pico/multicore.h"
 #include "hardware/sync.h"
@@ -297,6 +298,54 @@ static void in_ram(core1_sound)() {
     __sev();
 }
 
+// ---- graphics read-ahead (neo.h): two DMA channels read the listed blocks through the cache, so that they are
+// there when core 1 draws them. "ctrl" gives the next address to "data", which reads 16 bytes to nowhere and
+// starts "ctrl" again, until a null address (it starts nothing).
+static int s_pf_ctrl = -1, s_pf_data;
+static uint32_t s_pf_end;               // index of the null ending the blocks given to the DMA
+static uint32_t s_pf_sink;
+
+static __force_inline bool pf_stopped() {
+    // in this order: once the null was read nothing moves any more
+    return dma_hw->ch[s_pf_ctrl].read_addr == (uintptr_t) &neo_pf_list[(s_pf_end + 1) % NEO_PF_SIZE]
+           && !dma_channel_is_busy((uint) s_pf_ctrl);
+}
+
+static void in_ram(pf_kick)() {
+    const uint32_t start = s_pf_end + 1, head = neo_pf_head;
+    if (head == start || !pf_stopped()) return;     // still reading: with the next kick
+    neo_pf_list[head % NEO_PF_SIZE] = 0;
+    __dmb();
+    s_pf_end = head;
+    neo_pf_head = head + 1;
+    neo_pf_limit = start + NEO_PF_SIZE - 1;
+    dma_hw->ch[s_pf_ctrl].al3_read_addr_trig = (uintptr_t) &neo_pf_list[start % NEO_PF_SIZE];
+}
+
+static void pf_init() {
+    if (s_pf_ctrl >= 0) return;
+    s_pf_ctrl = dma_claim_unused_channel(false);
+    s_pf_data = dma_claim_unused_channel(false);
+    if (s_pf_ctrl < 0 || s_pf_data < 0) {
+        printf("NeoPico: no DMA channel left, no read-ahead\r\n");
+        if (s_pf_ctrl >= 0) dma_channel_unclaim((uint) s_pf_ctrl);
+        s_pf_ctrl = -1;
+        return;
+    }
+    dma_channel_config c = dma_channel_get_default_config((uint) s_pf_data);
+    channel_config_set_write_increment(&c, false);
+    channel_config_set_chain_to(&c, (uint) s_pf_ctrl);
+    dma_channel_configure((uint) s_pf_data, &c, &s_pf_sink, nullptr, 4, false);
+    c = dma_channel_get_default_config((uint) s_pf_ctrl);
+    channel_config_set_write_increment(&c, false);
+    channel_config_set_ring(&c, false, __builtin_ctz(sizeof(neo_pf_list)));
+    s_pf_end = 0;
+    dma_channel_configure((uint) s_pf_ctrl, &c, &dma_hw->ch[s_pf_data].al3_read_addr_trig, &neo_pf_list[1], 1, false);
+    neo_pf_head = 1;
+    neo_pf_limit = NEO_PF_SIZE;
+    neo_pf_kick = pf_kick;
+}
+
 // a line waiting for the LCD DMA: synthesize sound meanwhile (core 1 only)
 static void in_ram(lcd_idle)() {
     if (get_core_num() == 1) core1_sound();
@@ -324,6 +373,7 @@ static void in_ram(core1_main)() {
             Osd::line(d, y, s_out_w);
             display->put(d, (uint32_t) s_out_w);
         }
+        if (s_pf_ctrl >= 0) while (!pf_stopped()) tight_loop_contents();    // core 0 may move pages now
         s_core1_video_us += time_us_32() - v0;
         s_core1_frames++;
         __dmb();
@@ -653,6 +703,7 @@ bool NeoPico::loadRom(const Io::File &file) {
     getDisplay()->flush();
     st7789_idle = lcd_idle;
     s_snd_pending = s_vid_pending = 0;
+    pf_init();
     s_core1_run = true;
     multicore_reset_core1();
     multicore_launch_core1(core1_main);

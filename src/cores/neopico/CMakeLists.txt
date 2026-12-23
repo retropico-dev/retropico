@@ -33,7 +33,7 @@ target_include_directories(${PROJECT_NAME} PUBLIC ${NEO_INCLUDES})
 target_compile_definitions(${PROJECT_NAME} PUBLIC ${NEO_FLAGS})
 target_link_libraries(${PROJECT_NAME} neocore retropico-common)
 if (NOT PLATFORM_LINUX)
-    target_link_libraries(${PROJECT_NAME} pico_multicore)
+    target_link_libraries(${PROJECT_NAME} pico_multicore hardware_dma)
     # the PSRAM heap is all of the PSRAM (nothing is linked there)
     target_link_options(${PROJECT_NAME} PRIVATE
             -Wl,--defsym=__psram_start__=0x11000000 -Wl,--defsym=__psram_heap_start__=0x11000000)
