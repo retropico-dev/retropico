@@ -398,12 +398,37 @@ static int load_nev(const neo_pack_t *h, const std::string &path, uint32_t *ext_
     printf("NeoPico: PSRAM %lu KB (largest block %lu KB)\r\n", (unsigned long) (__psram_size >> 10),
            (unsigned long) (psize >> 10));
     if (!psize) return -1;
+    const uint32_t sprx_size = h->spr_split ? h->sec[NEO_SEC_SPRX].size : 0;
+    s_store_off = h->sec[NEO_SEC_ADPCM].off & ~NEO_EXT;
+    s_store_size = h->sec[NEO_SEC_ADPCM].size;
+    s_sprx_off = h->sec[NEO_SEC_SPRX].off & ~NEO_EXT;
+    s_spr_pages = (sprx_size + NEO_SPR_PAGE - 1) / NEO_SPR_PAGE;
+    const uint32_t samples_end = s_store_off + s_store_size;
+    const uint32_t total = sprx_size ? s_sprx_off + sprx_size : samples_end;
     // TLSF rounds a big request up to its next size class (~1/32 of the size), so the largest free
     // block itself can't be allocated: take a little less, in 64 KB steps, until it succeeds
     psize &= ~(size_t) 0xffff;
-    while (psize >= 0x10000 && !(s_nev = static_cast<uint8_t *>(__psram_malloc(psize)))) psize -= 0x10000;
+    // a streamed game: its tables (and the files, save buffers... opened later) come from malloc, which uses
+    // the PSRAM left here once the SRAM is full. The biggest games need more than the rounding leaves.
+    uint32_t want = 0;
+    if (total > psize) {
+        const uint32_t lines = (s_store_size + LINE - 1) / LINE;
+        const uint32_t need = s_spr_pages * 2 + s_spr_pages / 8 + (sprx_size ? SPR_CACHE_MAX / NEO_SPR_PAGE * 6 : 0)
+                              + (lines + psize / LINE) * 3 + 0x6000;
+        const int32_t sram = (int32_t) (Utility::getTotalHeap() - Utility::getUsedHeap()) - 10 * 1024;
+        want = sram > 0 ? (need > (uint32_t) sram ? need - (uint32_t) sram : 0) : need;
+    }
+    // what is really left is measured: the block taken is rounded up too (8000 KB takes 8064)
+    while (psize >= 0x10000) {
+        s_nev = static_cast<uint8_t *>(__psram_malloc(psize));
+        if (s_nev && __psram_largest_free_block() >= want) break;
+        if (s_nev) __psram_free(s_nev);
+        s_nev = nullptr;
+        psize -= 0x10000;
+    }
     if (!s_nev) return -1;
-    printf("NeoPico: %lu KB of PSRAM allocated\r\n", (unsigned long) (psize >> 10));
+    printf("NeoPico: %lu KB of PSRAM allocated, %lu KB left (%lu wanted)\r\n", (unsigned long) (psize >> 10),
+           (unsigned long) (__psram_largest_free_block() >> 10), (unsigned long) (want >> 10));
     s_nev_file = new Io::File(path);
     if (!s_nev_file->isOpen()) return -2;
     // FatFs fast seek: a cluster link map, so the streaming's random reads don't walk the FAT chain
@@ -415,13 +440,6 @@ static int load_nev(const neo_pack_t *h, const std::string &path, uint32_t *ext_
         fp->cltbl = nullptr;        // too fragmented for the table: plain seeks
         printf("NeoPico: %s is fragmented, streaming reads will be slower\r\n", path.c_str());
     }
-    s_store_off = h->sec[NEO_SEC_ADPCM].off & ~NEO_EXT;
-    s_store_size = h->sec[NEO_SEC_ADPCM].size;
-    const uint32_t sprx_size = h->spr_split ? h->sec[NEO_SEC_SPRX].size : 0;
-    s_sprx_off = h->sec[NEO_SEC_SPRX].off & ~NEO_EXT;
-    s_spr_pages = (sprx_size + NEO_SPR_PAGE - 1) / NEO_SPR_PAGE;
-    const uint32_t samples_end = s_store_off + s_store_size;
-    const uint32_t total = sprx_size ? s_sprx_off + sprx_size : samples_end;
     if (s_nev_file->getLength() < s_ext_base + total) return -3;
     if (total <= psize) {           // all in PSRAM: no streaming
         if (!read_file(*s_nev_file, s_ext_base, s_nev, total)) return -4;
@@ -435,7 +453,7 @@ static int load_nev(const neo_pack_t *h, const std::string &path, uint32_t *ext_
         // samples whole, then the sprite cache (the rest of the PSRAM)
         if (!read_file(*s_nev_file, s_ext_base, s_nev, samples_end)) return -4;
         const uint32_t c = (samples_end + LINE - 1) & ~(uint32_t) (LINE - 1);
-        if (!spr_cache_init(s_nev + c, (uint32_t) psize - c)) return -1;
+        if (!spr_cache_init(s_nev + c, (uint32_t) psize - c)) return -5;
         *ext_size = samples_end;
         printf("NeoPico: sprites %lu KB streamed through a %lu KB cache\r\n",
                (unsigned long) (sprx_size >> 10), (unsigned long) ((psize - c) >> 10));
@@ -444,12 +462,13 @@ static int load_nev(const neo_pack_t *h, const std::string &path, uint32_t *ext_
     // program, BIOS, Z80 (older packs only: now in flash); the sprite cache (if any); the samples' cache in the rest
     uint32_t cache_off = (s_store_off + LINE - 1) & ~(uint32_t) (LINE - 1);
     if (sprx_size) {
-        if (cache_off + spr_cache + 16 * LINE > psize || !spr_cache_init(s_nev + cache_off, spr_cache)) return -1;
+        if (cache_off + spr_cache + 16 * LINE > psize) return -5;
+        if (!spr_cache_init(s_nev + cache_off, spr_cache)) return -5;
         cache_off += spr_cache;
         printf("NeoPico: sprites %lu KB streamed through a %lu KB cache\r\n",
                (unsigned long) (sprx_size >> 10), (unsigned long) (spr_cache >> 10));
     }
-    if (cache_off + 16 * LINE > psize) return -1;
+    if (cache_off + 16 * LINE > psize) return -5;
     s_cache = s_nev + cache_off;
     s_nslots = (uint32_t) ((psize - cache_off) / LINE);
     s_nlines = (s_store_size + LINE - 1) / LINE;
@@ -458,7 +477,7 @@ static int load_nev(const neo_pack_t *h, const std::string &path, uint32_t *ext_
     s_slot_line = static_cast<uint16_t *>(malloc(s_nslots * 2));
     s_slot_ref = static_cast<uint8_t *>(calloc(s_nslots, 1));
     s_queued = static_cast<uint8_t *>(calloc(s_nlines, 1));
-    if (!s_line_slot || !s_slot_line || !s_slot_ref || !s_queued) return -1;
+    if (!s_line_slot || !s_slot_line || !s_slot_ref || !s_queued) return -5;
     // program, BIOS, Z80, then the first lines of samples (most of them: they are in first-use order)
     if (!read_file(*s_nev_file, s_ext_base, s_nev, s_store_off)) return -4;
     const uint32_t pre = s_nslots * LINE < s_store_size ? s_nslots * LINE : s_store_size;
@@ -590,7 +609,7 @@ bool NeoPico::loadRom(const Io::File &file) {
         err = load_nev(h, nev, &ext_size);
         if (err) {
             printf("NeoPico::loadRom: could not load %s (error %d)%s\r\n", nev.c_str(), err,
-                   err == -1 ? ": this game needs PSRAM" : "");
+                   err == -1 ? ": this game needs PSRAM" : err == -5 ? ": out of memory" : "");
             return false;
         }
     }
