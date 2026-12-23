@@ -9,7 +9,7 @@
 #include "../bootloader/bootloader.h"
 
 #ifdef PICO_BUILD
-#if defined(MB_NESPICO) || defined(MB_GBPICO) || defined(MB_SMSPICO) || defined(MB_MDPICO) || defined(MB_SNESPICO) || defined(MB_PCEPICO) || defined(MB_NGPPICO) || defined(MB_LYNXPICO) || defined(MB_CPSPICO) || defined(MB_TOKIPICO) || defined(MB_KONPICO) || defined(MB_S18PICO)
+#if defined(MB_NESPICO) || defined(MB_GBPICO) || defined(MB_SMSPICO) || defined(MB_MDPICO) || defined(MB_SNESPICO) || defined(MB_PCEPICO) || defined(MB_NGPPICO) || defined(MB_LYNXPICO) || defined(MB_CPSPICO) || defined(MB_TOKIPICO) || defined(MB_KONPICO) || defined(MB_S16PICO) || defined(MB_S18PICO)
 // use direct drawing
 #undef P2DDisplay
 #define P2DDisplay PicoDisplayDirectDraw
@@ -49,6 +49,9 @@
 #elif MB_KONPICO
 #include "konpico.h"
 #define MBCore KonPico
+#elif MB_S16PICO
+#include "s16pico.h"
+#define MBCore S16Pico
 #elif MB_S18PICO
 #include "s18pico.h"
 #define MBCore S18Pico

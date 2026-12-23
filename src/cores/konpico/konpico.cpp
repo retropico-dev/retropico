@@ -1,18 +1,20 @@
 //
-// konpico (Konami 1991 board: Sunset Riders, Turtles in Time) arcade core for retropico (RP2350 and Linux only)
+// konpico (Konami boards of 1989-1992: Teenage Mutant Ninja Turtles, Turtles in Time, Sunset Riders, X-Men, The
+// Simpsons, Parodius Da!...) arcade core for retropico (RP2350 and Linux only)
 //
 // A standalone arcade core: built as sd:/cores/kon.bin, written to the arcade bank by the UI when a
-// .kon game (Sunset Riders, Turtles in Time) is launched.
+// .kon game is launched.
 //
-// Games are .kon packs (external/cores/konpico/tools/konpack.py: MAME's ssriders.zip, gfx
-// pre-decoded), read in place from the flash file system like any other rom.
+// Games are .kon packs (external/cores/konpico/tools/konpack.py: MAME's zip, gfx pre-decoded), read in place
+// from the flash file system like any other rom.
+// Vertical games are turned into a 168x240 picture (rotate_line()): it needs a frame buffer (80 KB).
 //
 // Pico (same split as konpico's own front-end):
-//   core 0: 68000 + Z80 + K053260 (kon_run_frame). Each visible line is a small snapshot of the
-//           video registers, queued for core 1; the YM2151 writes and K053260 samples of each line
+//   core 0: main CPU + Z80 + sample chip (kon_run_frame). Each visible line is a small snapshot of the
+//           video registers, queued for core 1; the YM2151 writes and samples of each line
 //           are queued too.
 //   core 1: synthesizes the queued sound first (it must not run dry), then renders the queued
-//           lines (288 pixels: centred on a 320 wide display, the middle 240 on a 240 wide one)
+//           lines (288 to 320 pixels: centred on a 320 wide display, the middle 240 on a 240 wide one)
 //           and streams them to the LCD (direct draw, no frame buffer).
 //   The synthesized samples go back to core 0 through a ring, for the audio output.
 // Linux: lines are drawn inline and flipped at the end of the frame; sound is synthesized inline.
@@ -42,6 +44,31 @@ using namespace p2d;
 static KonPico *s_core;
 static SaveWatch s_save_watch;
 static int s_disp_w, s_disp_h, s_out_w, s_crop;
+
+// ---- vertical games: each line is a column of the upright picture, 320x224 scaled by 3/4 (pairs of
+// pixels blended: small text stays readable) ----
+#define ROT_W 168
+#define ROT_H 240
+static uint16_t *s_rot;                 // ROT_W x ROT_H, nullptr: horizontal game
+
+static inline uint16_t blend(const uint32_t a, const uint32_t b) {
+    return (uint16_t) ((a & b) + (((a ^ b) & 0xf7de) >> 1));
+}
+
+// clockwise (MAME's ROT90)
+static void in_ram(rotate_line)(const uint16_t *px, const int y) {
+    static uint16_t col[ROT_H];
+    for (int i = 0, x = 0; i < ROT_H; i += 3, x += 4) {
+        col[i] = px[x];
+        col[i + 1] = blend(px[x + 1], px[x + 2]);
+        col[i + 2] = px[x + 3];
+    }
+    const int m = y & 3;
+    const int c = y / 4 * 3 + (m > 1 ? m - 1 : m);     // lines 1 and 2 share a column
+    uint16_t *d = s_rot + ROT_W - 1 - c;
+    if (m == 2) for (int i = 0; i < ROT_H; i++, d += ROT_W) *d = blend(*d, col[i]);
+    else for (int i = 0; i < ROT_H; i++, d += ROT_W) *d = col[i];
+}
 
 #ifndef PICO_BUILD
 static int16_t s_audio[KON_AUDIO_MAX_FRAMES * 2];
@@ -157,20 +184,33 @@ static void in_ram(core1_main)() {
         Display *display = s_core->getDisplay();
         if (y == 0) {
             display->flush();   // previous frame's last line is on the wire
-            display->setDisplayBounds((int16_t) ((s_disp_w - s_out_w) / 2), (int16_t) ((s_disp_h - KON_H) / 2),
-                                      (int16_t) s_out_w, (int16_t) KON_H);
+            const int h = s_rot ? ROT_H : KON_H;
+            display->setDisplayBounds((int16_t) ((s_disp_w - s_out_w) / 2), (int16_t) ((s_disp_h - h) / 2),
+                                      (int16_t) s_out_w, (int16_t) h);
         }
         uint16_t *d = s_lcd_line[buf];      // the other one may still be on the wire
         buf ^= 1;
         kon_render_line(l, d);
+        if (s_rot) rotate_line(d, y);
         d += s_crop;
         // the snapshot is used: the core may reuse it
         __dmb();
         s_ring_tail++;
         s_lines_done++;
         __sev();
-        Osd::line(d, y, s_out_w);
-        display->put(d, (uint32_t) s_out_w);
+        if (s_rot) {
+            // 240 rows sent while 224 lines come in
+            for (int r = y * ROT_H / KON_H; r < (y + 1) * ROT_H / KON_H; r++) {
+                d = s_lcd_line[buf];
+                buf ^= 1;
+                memcpy(d, s_rot + r * ROT_W, ROT_W * 2);
+                Osd::line(d, r, ROT_W);
+                display->put(d, ROT_W);
+            }
+        } else {
+            Osd::line(d, y, s_out_w);
+            display->put(d, (uint32_t) s_out_w);
+        }
     }
     s_core->getDisplay()->flush();
     s_core1_run = true;     // acknowledge the stop
@@ -208,6 +248,15 @@ static void core1_flash_resume() {
 static void on_line(const kon_line_t *l) {
     static uint16_t out[KON_W];
     kon_render_line(l, out);
+    if (s_rot) {
+        rotate_line(out, l->line);
+        if (l->line == KON_H - 1)
+            for (int r = 0; r < ROT_H; r++) {
+                s_core->getDisplay()->setCursor((int16_t) ((s_disp_w - ROT_W) / 2), (int16_t) ((s_disp_h - ROT_H) / 2 + r));
+                s_core->getDisplay()->put(s_rot + r * ROT_W, ROT_W);
+            }
+        return;
+    }
     s_core->getDisplay()->setCursor((int16_t) ((s_disp_w - s_out_w) / 2), (int16_t) ((s_disp_h - KON_H) / 2 + l->line));
     s_core->getDisplay()->put(out + s_crop, (uint32_t) s_out_w);
 }
@@ -311,9 +360,17 @@ bool KonPico::loadRom(const Io::File &file) {
         printf("KonPico::loadRom: not a valid .kon pack (error %d): make one with konpack.py\r\n", err);
         return false;
     }
-    // 288x224 (Turtles in Time 304x224): centred, or its middle columns on a narrower display
+    if (kon_vertical()) {
+        s_rot = static_cast<uint16_t *>(calloc(ROT_W * ROT_H, 2));
+        if (!s_rot) printf("KonPico: no memory to turn the picture: shown sideways\r\n");
+    }
+    // 288 to 320x224: centred, or its middle columns on a narrower display
     s_out_w = s_disp_w >= kon_width() ? kon_width() : s_disp_w;
     s_crop = (kon_width() - s_out_w) / 2;
+    if (s_rot) {
+        s_out_w = ROT_W;
+        s_crop = 0;
+    }
     kon_reset();
     printf("KonPico: %s '%s', %lu KB\r\n", kon_header()->name, kon_header()->title,
            (unsigned long) (file.getLength() >> 10));
@@ -347,16 +404,36 @@ bool in_ram(KonPico::loop)() {
         return false;
     }
 
-    // retropico A -> shoot, B -> jump, SELECT -> coin (SELECT + START quits)
+    // A -> button 1, B -> button 2, SELECT + A -> button 3 (X-Men's mutant power...), START -> start.
+    // SELECT alone -> coin, inserted when it is released (START + SELECT is the in-game menu)
     const uint16_t buttons = getInput()->getButtons();
     uint32_t pad = 0;
     if (buttons & Input::Button::UP) pad |= KON_UP;
     if (buttons & Input::Button::DOWN) pad |= KON_DOWN;
     if (buttons & Input::Button::LEFT) pad |= KON_LEFT;
     if (buttons & Input::Button::RIGHT) pad |= KON_RIGHT;
-    if (buttons & Input::Button::B1) pad |= KON_B1;
+    static bool select_held, select_used;
+    static int coin_frames;
+    static Clock select_clock;      // since SELECT was last seen held
     if (buttons & Input::Button::B2) pad |= KON_B2;
-    if (buttons & Input::Button::SELECT) pad |= KON_COIN;
+    if (buttons & Input::Button::SELECT) {
+        if (!select_held) select_used = false;
+        select_held = true;
+        select_clock.restart();
+        if (buttons & Input::Button::B1) {
+            pad |= KON_B3;
+            select_used = true;
+        }
+    } else {
+        if (buttons & Input::Button::B1) pad |= KON_B1;
+        // (a longer gap: the in-game menu was opened with START + SELECT, not a coin)
+        if (select_held && !select_used && select_clock.getElapsedTime().asMilliseconds() < 150) coin_frames = 6;
+        select_held = false;
+    }
+    if (coin_frames) {
+        coin_frames--;
+        pad |= KON_COIN;
+    }
     if (buttons & Input::Button::START) pad |= KON_START;
     kon_set_pad(0, pad);
 
