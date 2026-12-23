@@ -1,28 +1,53 @@
 //
-// Boot settings: what libpico2d needs at power-on, before any file system is mounted (CPU clock, SD
-// card clock cap). Kept in the bootloader's config sector (which also holds the core to start), at
-// BOOT_SETTINGS_OFFSET, and read through XIP by p2d_sys_khz() / p2d_sd_max_mhz() (libpico2d hooks).
+// Boot settings: what is needed at power-on, before any file system is mounted. Kept in the
+// bootloader's config sector and read through XIP:
+// - the core to start, and the name of its game (written by the UI when launching a game)
+// - the CPU clock, the SD card and LCD clock caps (written by the bootloader's speed tests), used by
+//   libpico2d through its p2d_sys_khz() / p2d_sd_max_mhz() / p2d_lcd_mhz() hooks
 //
 
 #ifndef RETROPICO_BOOT_H
 #define RETROPICO_BOOT_H
 
 #include <cstdint>
-#include "retropico_config.h"
+#include <string>
 
 namespace retropico {
     class Boot {
     public:
-        // write the config sector: the core to start (magic: "NES", "GB"... or nullptr to keep the
-        // one in flash) and the boot settings from config. Skipped when the sector already matches.
-        static void write(const char *magic, Config *config);
+        // the core to start ("NES", "GB"...), "" if none, and its game
+        static std::string getCore();
 
-        // CPU clocks offered by the settings (MHz, 0 = the default), RP2350 only
-        static const uint16_t cpuClocks[];
-        static const int cpuClockCount;
+        static std::string getGame();
 
-        // the clock the chip runs at now (MHz)
+        static void setCore(const std::string &magic, const std::string &game);
+
+        // CPU clock in MHz (0: the default) and SD card clock cap in MHz (0: none)
+        static uint16_t getCpuMhz();
+
+        static uint8_t getSdMaxMhz();
+
+        // LCD clock cap in MHz (0: the default)
+        static uint8_t getLcdMhz();
+
+        static void setLcdMhz(uint8_t mhz);
+
+        static uint32_t defaultLcdMhz();
+
+        static void setCpuMhz(uint16_t mhz);
+
+        static void setSdMaxMhz(uint8_t mhz);
+
+        // the default CPU clock, and the one the chip runs at now (MHz, 0 on Linux)
+        static uint32_t defaultCpuMhz();
+
         static uint32_t currentCpuMhz();
+
+        // for the bootloader, before it creates the platform: clock to use instead of the setting
+        // (MHz, 0: none), and more libpico2d boot flags (P2D_BOOT_*)
+        static uint32_t cpuOverrideMhz;
+        static uint32_t lcdOverrideMhz;     // same for the LCD
+        static uint32_t bootFlags;
     };
 }
 

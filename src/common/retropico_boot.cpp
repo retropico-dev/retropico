@@ -14,59 +14,125 @@
 using namespace p2d;
 using namespace retropico;
 
-#define BOOT_SETTINGS_OFFSET 256        // after the magic string
-#define BOOT_SETTINGS_TAG 0x31535052u   // "RPS1"
+#define BOOT_SECTOR_TAG 0x32535052u     // "RPS2"
 
-struct BootSettings {
+// start of the config sector (the rest is unused)
+struct BootSector {
     uint32_t tag;
+    char core[12];
+    char game[128];
     uint16_t cpu_mhz;       // 0: the default
     uint8_t sd_max_mhz;     // 0: no cap
-    uint8_t pad;
+    uint8_t lcd_mhz;        // 0: the default
 };
 
-const uint16_t Boot::cpuClocks[] = {0, 252, 300, 324, 360, 384, 396};
-const int Boot::cpuClockCount = sizeof(Boot::cpuClocks) / sizeof(Boot::cpuClocks[0]);
+uint32_t Boot::cpuOverrideMhz = 0;
+uint32_t Boot::lcdOverrideMhz = 0;
+uint32_t Boot::bootFlags = 0;
 
 #ifdef PICO_BUILD
-static const BootSettings *flashSettings() {
-    return reinterpret_cast<const BootSettings *>(XIP_BASE + FLASH_TARGET_OFFSET_CONFIG + BOOT_SETTINGS_OFFSET);
+static BootSector readSector() {
+    BootSector s;
+    memcpy(&s, reinterpret_cast<const void *>(XIP_BASE + FLASH_TARGET_OFFSET_CONFIG), sizeof(s));
+    if (s.tag != BOOT_SECTOR_TAG) memset(&s, 0, sizeof(s));     // never written
+    s.tag = BOOT_SECTOR_TAG;
+    s.core[sizeof(s.core) - 1] = s.game[sizeof(s.game) - 1] = 0;
+    return s;
+}
+
+static void writeSector(const BootSector &s) {
+    const auto *flash = reinterpret_cast<const uint8_t *>(XIP_BASE + FLASH_TARGET_OFFSET_CONFIG);
+    if (memcmp(&s, flash, sizeof(s)) == 0) return;
+    // a whole flash sector: static (4 KB would overflow the core 0 stack)
+    static uint8_t sector[FLASH_SECTOR_SIZE];
+    memset(sector, 0, sizeof(sector));
+    memcpy(sector, &s, sizeof(s));
+    io_flash_write_sector(FLASH_TARGET_OFFSET_CONFIG, sector);
 }
 
 // libpico2d hooks (weak there), called at power-on
 extern "C" uint32_t p2d_sys_khz() {
-    const auto s = flashSettings();
-    return s->tag == BOOT_SETTINGS_TAG ? s->cpu_mhz * 1000u : 0;
+    return (Boot::cpuOverrideMhz ? Boot::cpuOverrideMhz : Boot::getCpuMhz()) * 1000u;
 }
 
 extern "C" float p2d_sd_max_mhz() {
-    const auto s = flashSettings();
-    return s->tag == BOOT_SETTINGS_TAG ? (float) s->sd_max_mhz : 0;
+    return (float) Boot::getSdMaxMhz();
 }
+
+extern "C" float p2d_lcd_mhz() {
+    return (float) (Boot::lcdOverrideMhz ? Boot::lcdOverrideMhz : Boot::getLcdMhz());
+}
+
+extern "C" uint32_t p2d_boot_flags() {
+#ifdef RETROPICO_BOOTLOADER
+    // the bootloader handles the power-on keys
+    return Boot::bootFlags | P2D_BOOT_NO_KEYS;
+#else
+    return Boot::bootFlags;
 #endif
+}
+#else
+// Linux: the cores are separate programs, only the bootloader's menu preview reads this
+static BootSector s_sector{BOOT_SECTOR_TAG, "SNES", "Super Mario World 2 - Yoshi's Island (USA)", 0, 0, 0};
+
+static BootSector readSector() { return s_sector; }
+
+static void writeSector(const BootSector &s) { s_sector = s; }
+#endif
+
+std::string Boot::getCore() { return readSector().core; }
+
+std::string Boot::getGame() { return readSector().game; }
+
+void Boot::setCore(const std::string &magic, const std::string &game) {
+    auto s = readSector();
+    memset(s.core, 0, sizeof(s.core));
+    memset(s.game, 0, sizeof(s.game));
+    strncpy(s.core, magic.c_str(), sizeof(s.core) - 1);
+    strncpy(s.game, game.c_str(), sizeof(s.game) - 1);
+    writeSector(s);
+}
+
+uint16_t Boot::getCpuMhz() { return readSector().cpu_mhz; }
+
+uint8_t Boot::getSdMaxMhz() { return readSector().sd_max_mhz; }
+
+void Boot::setCpuMhz(uint16_t mhz) {
+    auto s = readSector();
+    s.cpu_mhz = mhz;
+    writeSector(s);
+}
+
+void Boot::setSdMaxMhz(uint8_t mhz) {
+    auto s = readSector();
+    s.sd_max_mhz = mhz;
+    writeSector(s);
+}
+
+uint8_t Boot::getLcdMhz() { return readSector().lcd_mhz; }
+
+void Boot::setLcdMhz(uint8_t mhz) {
+    auto s = readSector();
+    s.lcd_mhz = mhz;
+    writeSector(s);
+}
+
+uint32_t Boot::defaultLcdMhz() { return (uint32_t) P2D_LCD_MHZ; }
+
+uint32_t Boot::defaultCpuMhz() {
+#if defined(PICO_RP2040) && PICO_RP2040
+    return 280;
+#elif defined(P2D_RP2350_SYS_KHZ)
+    return P2D_RP2350_SYS_KHZ / 1000;
+#else
+    return 360;
+#endif
+}
 
 uint32_t Boot::currentCpuMhz() {
 #ifdef PICO_BUILD
     return (clock_get_hz(clk_sys) + 500000) / 1000000;
 #else
     return 0;
-#endif
-}
-
-void Boot::write(const char *magic, Config *config) {
-#ifdef PICO_BUILD
-    // a whole flash sector: static (4 KB would overflow the core 0 stack)
-    static uint8_t sector[FLASH_SECTOR_SIZE];
-    const auto *flash = reinterpret_cast<const uint8_t *>(XIP_BASE + FLASH_TARGET_OFFSET_CONFIG);
-    memset(sector, 0, sizeof(sector));
-    if (magic) strncpy(reinterpret_cast<char *>(sector), magic, BOOT_SETTINGS_OFFSET - 1);
-    else memcpy(sector, flash, BOOT_SETTINGS_OFFSET);
-    BootSettings s{BOOT_SETTINGS_TAG, config->getCpuMhz(), config->getSdMaxMhz(), 0};
-    memcpy(sector + BOOT_SETTINGS_OFFSET, &s, sizeof(s));
-    if (memcmp(sector, flash, sizeof(sector)) == 0) return;
-    io_flash_write_sector(FLASH_TARGET_OFFSET_CONFIG, sector);
-#else
-    // Linux: the cores are separate programs, nothing reads it
-    (void) magic;
-    (void) config;
 #endif
 }

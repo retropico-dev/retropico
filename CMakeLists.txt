@@ -19,12 +19,12 @@ option(PICO_DEBUG_USB "Pico usb debug" OFF)
 # The config sector is the last sector before the "flash:" FatFs, which takes the rest of the flash.
 if (CMAKE_BUILD_TYPE STREQUAL "Debug")
     set(RETROPICO_MEMMAP_DEFINES memmap_defines_debug.ld)
-    set(PICO2D_FLASH_OFFSET_CACHE "0x680000" CACHE STRING "" FORCE)   # no raw cache area
-    set(PICO2D_FLASH_OFFSET_FATFS "0x680000" CACHE STRING "" FORCE)
+    set(PICO2D_FLASH_OFFSET_CACHE "0x6a0000" CACHE STRING "" FORCE)   # no raw cache area
+    set(PICO2D_FLASH_OFFSET_FATFS "0x6a0000" CACHE STRING "" FORCE)
 else ()
     set(RETROPICO_MEMMAP_DEFINES memmap_defines.ld)
-    set(PICO2D_FLASH_OFFSET_CACHE "0x2d0000" CACHE STRING "" FORCE)   # no raw cache area
-    set(PICO2D_FLASH_OFFSET_FATFS "0x2d0000" CACHE STRING "" FORCE)
+    set(PICO2D_FLASH_OFFSET_CACHE "0x2e0000" CACHE STRING "" FORCE)   # no raw cache area
+    set(PICO2D_FLASH_OFFSET_FATFS "0x2e0000" CACHE STRING "" FORCE)
 endif ()
 
 add_subdirectory(${CMAKE_SOURCE_DIR}/external/misc/libpico2d)
@@ -117,8 +117,10 @@ if (PLATFORM_LINUX OR NOT PICO_PLATFORM STREQUAL "rp2040")
     add_subdirectory(src/cores/neopico)     # SNK Neo Geo AES (.neo + .nev, PSRAM)
 endif ()
 
-# microboy-bootloader
-if (PICO_USE_BOOTLOADER)
+# microboy-bootloader (Linux: only its menu, to work on it; the tests and the USB drive are simulated)
+if (PLATFORM_LINUX)
+    add_subdirectory(src/bootloader)
+elseif (PICO_USE_BOOTLOADER)
     add_subdirectory(src/bootloader)
     # building retropico (the uf2) also builds the arcade cores, so sdcard/cores is always up to date
     get_property(_arcade_targets GLOBAL PROPERTY RETROPICO_ARCADE_TARGETS)

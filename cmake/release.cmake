@@ -40,8 +40,8 @@ endif ()
 file(WRITE "${dir}/README.txt" "retropico ${version}
 ${PLATFORM}, ${BOARD}, ${DISPLAY} display
 
-1. Flash retropico.uf2: hold BOOTSEL (or DOWN at power-on) while plugging the board in, then copy
-   retropico.uf2 to the RP2040/RP2350 drive that shows up.
+1. Flash retropico.uf2: hold BOOTSEL while plugging the board in (or hold a direction key at power-on
+   and pick BOOTLOADER), then copy retropico.uf2 to the RP2040/RP2350 drive that shows up.
 2. Copy the content of the sdcard folder to the root of a FAT32 SD card.
 3. Put your games in sdcard/roms/<system> (zipped console roms work too), and the BIOS files the
    systems need in bios/ (Neo Geo Pocket: ngp.bin, Lynx: lynxboot.img).

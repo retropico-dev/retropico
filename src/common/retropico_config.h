@@ -63,16 +63,6 @@ namespace retropico {
 
         void setStateSlot(uint8_t slot) { m_data.state_slot = slot < 4 ? slot : 0; }
 
-        // boot settings (also mirrored to the bootloader's config sector, see retropico_boot.h):
-        // CPU clock in MHz (0 = default) and SD card clock cap in MHz (0 = none)
-        uint16_t getCpuMhz() { return m_data.cpu_mhz; }
-
-        void setCpuMhz(uint16_t mhz) { m_data.cpu_mhz = mhz; }
-
-        uint8_t getSdMaxMhz() { return m_data.sd_max_mhz; }
-
-        void setSdMaxMhz(uint8_t mhz) { m_data.sd_max_mhz = mhz; }
-
     private:
         // the file is this struct: new fields go at the end (an older, shorter file keeps the
         // defaults for them)
@@ -87,9 +77,7 @@ namespace retropico {
             uint8_t show_fps = 0;
             uint8_t neo_mode = 0;
             uint8_t state_slot = 0;
-            uint8_t sd_max_mhz = 0;
-            uint16_t cpu_mhz = 0;
-            uint8_t reserved[6] = {};
+            uint8_t reserved[9] = {};       // (3 were the SD / CPU clocks, now set in the bootloader)
         };
 
         Data m_data{};

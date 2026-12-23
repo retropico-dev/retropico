@@ -7,16 +7,16 @@
 # nes 592 KB, pce 336 KB, gb 301 KB, ui 198 KB, ngp 194 KB, sms 162 KB, lynx 154 KB, with USB stdio).
 
 __FLASHLOADER_START = 0;
-__FLASHLOADER_LENGTH = 32k;
+__FLASHLOADER_LENGTH = 192k;
 __UI_START = __FLASHLOADER_START + __FLASHLOADER_LENGTH;
-__NES_START = __UI_START + 512k;                    # 512k for ui
-__GB_START = __NES_START + 768k;                    # 768k for nes
-__SMS_START = __GB_START + 512k;                    # 512k for gb
-__MD_START = __SMS_START + 512k;                    # 512k for sms
-__SNES_START = __MD_START + 1024k;                   # 1024k for md
-__PCE_START = __SNES_START + 1024k;                  # 1024k for snes
-__NGP_START = __PCE_START + 512k;                   # 512k for pce
-__LYNX_START = __NGP_START + 512k;                  # 512k for ngp
-__ARCADE_START = __LYNX_START + 384k;                 # 384k for lynx
-__FLASHLOADER_END = __ARCADE_START + 768k;            # 768k for the arcade bank (RP2350 only)
-# ends at 6560k (0x668000); config sector 0x67f000, "flash:" from 0x680000 (6.5 MB, 9.5 MB of 16)
+__NES_START = __UI_START + 512k;            # 512k for ui
+__GB_START = __NES_START + 768k;            # 768k for nes
+__SMS_START = __GB_START + 512k;            # 512k for gb
+__MD_START = __SMS_START + 512k;            # 512k for sms
+__SNES_START = __MD_START + 1024k;          # 1024k for md
+__PCE_START = __SNES_START + 1024k;         # 1024k for snes
+__NGP_START = __PCE_START + 512k;           # 512k for pce
+__LYNX_START = __NGP_START + 512k;          # 512k for ngp
+__ARCADE_START = __LYNX_START + 384k;       # 384k for lynx
+__FLASHLOADER_END = __ARCADE_START + 768k;  # 768k for the arcade bank (RP2350 only): the standalone core of the current game (sd:/cores)
+# ends at 6720k (0x690000); config sector 0x69f000, "flash:" from 0x6a0000 (9.4 MB of 16)

@@ -262,11 +262,11 @@ void Filer::launch(int index, bool newGame) {
             Ui::getInstance()->getConfig()->setNewGame(newGame);
             Ui::getInstance()->getConfig()->save();
 
-            // the core the bootloader starts (and the boot settings)
+            // the core the bootloader starts, and the game (shown by its menu)
             static const char *magics[ROMS_FOLDER_COUNT] = {
                 "NES", "GB", "SMS", "SMS", "MD", "SNES", "PCE", "NGP", "LYNX", "ARCADE"
             };
-            Boot::write(magics[m_core], Ui::getInstance()->getConfig());
+            Boot::setCore(magics[m_core], displayName(romName.c_str(), &zipTag));
 
             printf("Filer: done... rebooting to bootloader...\r\n");
             m_done = true;

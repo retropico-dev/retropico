@@ -18,26 +18,23 @@ namespace retropico {
 
         Settings(const p2d::Utility::Vec2i &pos, const p2d::Utility::Vec2i &size);
 
-        // save the config (and the boot settings) if anything changed
+        // save the config if anything changed
         void apply();
 
     private:
         enum Item {
-            Volume, AutoLoad, Frameskip, ShowFps, NeoMode, CpuClock, SdSpeed, SdTest, About
+            Volume, AutoLoad, Frameskip, ShowFps, NeoMode, BootMenu, About
         };
         std::vector<Item> m_items;
         int m_index = 0;
         int m_first = 0;
         bool m_changed = false;
-        bool m_boot_changed = false;
-        std::string m_sd_result;
-
 
         void onDraw(const p2d::Utility::Vec4i &bounds) override;
 
         void change(Item item, int dir);
 
-        void sdTest();
+        void bootMenu();
 
         static const char *label(Item item);
 

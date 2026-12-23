@@ -48,10 +48,9 @@ Each core's README lists what is emulated, the supported mappers / chips and the
 The flash holds a small **bootloader**, the **UI** (rom browser) and **one firmware per system**, each
 linked at its own flash offset. Only one of them runs at a time; switching is a reboot.
 
-1. **Power on:** the bootloader (based on [pico-flashloader](https://github.com/rhulme/pico-flashloader))
-   reads the *config sector*, which names the system to start (`"NES"`, `"MD"`, ...), and jumps to that
-   firmware. With no valid name, an invalid firmware in that bank, or with **UP held at power-on**, it
-   starts the UI.
+1. **Power on:** the bootloader reads the *config sector*, which names the system to start (`"NES"`,
+   `"MD"`, ...), and jumps to that firmware. With no valid name, or an invalid firmware in that bank, it
+   starts the UI. With a **direction key held at power-on**, it opens [its menu](#bootloader-menu).
 2. **UI:** browse the SD card (`sd:/roms/<system>`), pick a game. The UI copies the rom into the flash
    file system (`flash:/rom/`, as one contiguous file), writes the system name in the config sector
    and reboots.
@@ -73,9 +72,6 @@ by their file name (No-Intro / GoodTools region tags: `(Europe)`, `(France)`, `(
 Keeping the rom in flash means games up to several MB run on a chip with 264 KB (RP2040) or 520 KB
 (RP2350) of RAM.
 
-The bootloader can also install a new firmware image written by the running application
-(pico-flashloader's update protocol).
-
 **Arcade cores are standalone:** they are not in `retropico.uf2` but on the SD card
 (`sd:/cores/<ext>.bin`). They share one flash bank, the *arcade bank*. When an arcade game is launched,
 the UI writes the core matching the game's extension into that bank, then copies the game and reboots
@@ -94,25 +90,25 @@ to link. The FatFs offset is passed to libpico2d (`PICO2D_FLASH_OFFSET_FATFS`) b
 
 | Release offset | Size | Content | Debug offset |
 |---|---|---|---|
-| `0x000000` | 32 KB | bootloader | `0x000000` |
-| `0x008000` | 256 KB | UI | `0x008000` |
-| `0x048000` | 256 KB | NES core | `0x088000` |
-| `0x088000` | 192 KB | Game Boy core | `0x148000` |
-| `0x0b8000` | 192 KB | Master System / Game Gear core | `0x1c8000` |
-| `0x0e8000` | 384 KB | Mega Drive core | `0x248000` |
-| `0x148000` | 448 KB | SNES core (RP2350 only) | `0x348000` |
-| `0x1b8000` | 256 KB | PC Engine core | `0x448000` |
-| `0x1f8000` | 256 KB | Neo Geo Pocket core | `0x4c8000` |
-| `0x238000` | 192 KB | Lynx core | `0x548000` |
-| `0x268000` | 384 KB | arcade bank: the standalone core of the current arcade game (RP2350 only) | `0x5a8000` |
-| `0x2c8000` | 28 KB | free | `0x668000` |
-| `0x2cf000` | 4 KB | config sector (system to boot) | `0x67f000` |
-| `0x2d0000` | 13.2 MB | FatFs `flash:` (the current rom in `flash:/rom/`, `flash:/config.bin`) | `0x680000` (9.5 MB) |
+| `0x000000` | 192 KB | bootloader | `0x000000` |
+| `0x030000` | 288 KB | UI | `0x030000` |
+| `0x078000` | 224 KB | NES core | `0x0b0000` |
+| `0x0b0000` | 192 KB | Game Boy core | `0x170000` |
+| `0x0e0000` | 192 KB | Master System / Game Gear core | `0x1f0000` |
+| `0x110000` | 384 KB | Mega Drive core | `0x270000` |
+| `0x170000` | 384 KB | SNES core (RP2350 only) | `0x370000` |
+| `0x1d0000` | 224 KB | PC Engine core | `0x470000` |
+| `0x208000` | 256 KB | Neo Geo Pocket core | `0x4f0000` |
+| `0x248000` | 192 KB | Lynx core | `0x570000` |
+| `0x278000` | 384 KB | arcade bank: the standalone core of the current arcade game (RP2350 only) | `0x5d0000` |
+| `0x2d8000` | 28 KB | free | `0x690000` |
+| `0x2df000` | 4 KB | config sector (system to boot, CPU, SD card and LCD clocks) | `0x69f000` |
+| `0x2e0000` | 13.1 MB | FatFs `flash:` (the current rom in `flash:/rom/`, `flash:/config.bin`) | `0x6a0000` (9.4 MB) |
 
 Switching between a release and a debug build moves `flash:`: it is formatted again (the rom is copied
 again from the SD card). Relaunching the game already in `flash:/rom/` skips the copy (same name, size,
 first and last 4 KB). A new system needs a bank in both layouts, a `memmap_<system>.ld`, an entry in
-the bootloader's `get_core_offset()` and in the UI.
+the bootloader's `coreImage()` (`src/bootloader/main.cpp`) and in the UI.
 
 ## SD card layout
 
@@ -167,8 +163,38 @@ uses libpico2d's `PICO_PSRAM_CS` (default GP47) instead.
 | **In game:** D-pad, A, B, SELECT, START | the console's pad (each core maps them to its system) |
 | **In game:** START + SELECT | save and quit to the UI |
 | VOL+ / VOL- | volume (a bar shows it at the top of the game picture) |
-| UP held at power-on | start the UI whatever the config sector says |
-| DOWN held at power-on | reboot into USB BOOTSEL mode (to flash a new `retropico.uf2`) |
+| UP, DOWN, LEFT or RIGHT held at power-on | [bootloader menu](#bootloader-menu) |
+
+## Bootloader menu
+
+Hold a direction key at power-on, or pick BOOTLOADER MENU in the UI settings. In builds with
+`PICO_DEBUG_UART`, the arrow keys of the serial console work too, for a second after power-on.
+
+| Item | |
+|---|---|
+| RESUME | start the last game |
+| UI | start the UI, whatever the last game is |
+| MOUNT SDCARD | the SD card becomes a USB drive on the computer (USB full speed: 1 MB/s at most) |
+| SDCARD MAX SPEED | reads the card faster and faster, up to the first error, and saves the best clock |
+| OVERCLOCK MAX SPEED | tests the CPU, RAM, flash and PSRAM faster and faster, then the best clock for a minute, and saves it |
+| LCD MAX SPEED | shows a moving picture with test patterns faster and faster: you say if it is perfect (A) or not (B, or no answer for 20 seconds), and the fastest perfect clock is saved |
+| BOOTLOADER | the chip's USB bootloader (BOOTSEL), to flash a new `retropico.uf2` |
+| FORMAT FLASH | formats `flash:` (the copied game and the UI settings) |
+
+The bootloader runs at the chip's stock clock and voltage, so it always works, even after saving a clock
+that turns out to be unstable: open the menu and press SELECT in OVERCLOCK MAX SPEED to go back to the
+default. The tests run at the clocks of the games (1.30 V above the stock clock), one reboot per clock:
+a crash only ends the test (the watchdog reboots after 8 seconds), and nothing is saved before the end.
+A minute can't prove a clock stable for hours: if a game crashes later, go back to the default.
+
+| | Default | Clocks tried (MHz, exact from the 12 MHz crystal) |
+|---|---|---|
+| RP2350 | 360 | 252, 300, 324, 336, 360, 372, 384, 396 |
+| RP2040 | 280 | 200, 240, 252, 264, 276, 280, 288, 300 |
+
+The LCD and SD card clocks are divided from the CPU clock: run their tests again after changing it.
+
+In `PICO_DEBUG_USB` builds the bootloader has no console: use the buttons.
 
 ## Building
 

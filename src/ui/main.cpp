@@ -20,6 +20,7 @@
 #include "main.h"
 #include "retropico_colors.h"
 #include "retropico_boot.h"
+#include "../bootloader/bootloader.h"
 
 using namespace p2d;
 using namespace retropico;
@@ -257,9 +258,8 @@ int main() {
     // save...
     ui->getConfig()->save();
 
-    // reboot to bootloader for launching either nes/gb/sms core
-    // based on rom header
-    platform->reboot();
+    // reboot: the bootloader starts the core of the game just installed (without looking at its menu keys)
+    platform->reboot(ui->isDone() ? FLASH_MAGIC_CORE : 0);
 
     // not really needed...
     delete (ui);

@@ -39,13 +39,11 @@ Config::Config() {
         m_data.show_fps = data.show_fps != 0;
         m_data.neo_mode = data.neo_mode != 0;
         m_data.state_slot = data.state_slot < 4 ? data.state_slot : 0;
-        m_data.sd_max_mhz = data.sd_max_mhz <= 100 ? data.sd_max_mhz : 0;
-        m_data.cpu_mhz = data.cpu_mhz <= 450 ? data.cpu_mhz : 0;
         m_dirty = false;
     }
     m_saved = m_data;
-    printf("Config::Config: volume %i, core %i, index %i, cpu %i MHz, sd max %i MHz\r\n", m_data.volume,
-           m_data.filer_current_core, m_data.filer_current_core_index, m_data.cpu_mhz, m_data.sd_max_mhz);
+    printf("Config::Config: volume %i, core %i, index %i\r\n", m_data.volume,
+           m_data.filer_current_core, m_data.filer_current_core_index);
 }
 
 bool Config::save() {

@@ -10,6 +10,10 @@ file(GLOB SOURCES
 )
 set(INCLUDES ${CMAKE_CURRENT_SOURCE_DIR})
 set(FLAGS)
+if (PICO_USE_BOOTLOADER)
+    # started by the bootloader, which handles the power-on keys
+    list(APPEND FLAGS RETROPICO_BOOTLOADER)
+endif ()
 
 ####################
 # InfoNES binary

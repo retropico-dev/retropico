@@ -1,70 +1,27 @@
 cmake_minimum_required(VERSION 3.10)
-#set(CMAKE_VERBOSE_MAKEFILE ON CACHE BOOL "ON")
 
 project(retropico-bootloader)
 set(CMAKE_C_STANDARD 11)
-set(CMAKE_CXX_STANDARD 17)
-
-# set source files
-file(GLOB BOOTLOADER_SOURCES
-        ${CMAKE_CURRENT_SOURCE_DIR}/main.cpp
-        ${CMAKE_CURRENT_SOURCE_DIR}/bootloader.c
-        ${CMAKE_CURRENT_SOURCE_DIR}/bootloader_helper.c
-)
-set(BOOTLOADER_INCLUDES ${CMAKE_CURRENT_SOURCE_DIR})
-set(BOOTLOADER_LIBS
-        hardware_structs
-        hardware_sync
-        hardware_flash
-        hardware_watchdog
-        hardware_resets
-        hardware_xosc
-        hardware_clocks
-        hardware_pll
-        hardware_dma
-        pico_platform
-        pico_standard_link
-        pico_divider
-        pico_stdlib
-)
-set(BOOTLOADER_FLAGS
-        #-DBTN_PIN_VOL_D=-1
-        -Wall -Wextra -Wno-ignored-qualifiers -Os
-)
-
-if (NOT PLATFORM_LINUX)
-    # gpio pinout, shared with libpico2d (its cmake/GpioConfig.cmake)
-    add_pico2d_gpio_definitions(BOOTLOADER_FLAGS)
-
-    # picoprobe debug
-    if (PICO_DEBUG_UART)
-        list(APPEND BOOTLOADER_FLAGS -DPICO_DEBUG_UART)
-    elseif (PICO_DEBUG_USB)
-        list(APPEND BOOTLOADER_FLAGS -DPICO_DEBUG_USB)
-    endif ()
-    if (NOT PICO_FLASH_SIZE_BYTES)
-        if (PICO_DEFAULT_FLASH_SIZE_BYTES)
-            set(PICO_FLASH_SIZE_BYTES ${PICO_DEFAULT_FLASH_SIZE_BYTES})
-        else ()
-            set(PICO_FLASH_SIZE_BYTES "2 * 1024 * 1024")
-            message(WARNING "PICO_FLASH_SIZE_BYTES not set, using defaults (${PICO_FLASH_SIZE_BYTES})")
-        endif ()
-    endif ()
-endif ()
+set(CMAKE_CXX_STANDARD 20)
 
 ######################
 # bootloader binary
 ######################
-add_executable(${PROJECT_NAME} ${BOOTLOADER_SOURCES})
-target_include_directories(${PROJECT_NAME} PRIVATE ${BOOTLOADER_INCLUDES})
-target_compile_options(${PROJECT_NAME} PRIVATE ${BOOTLOADER_FLAGS})
-target_compile_definitions(${PROJECT_NAME} PRIVATE FLASH_TARGET_OFFSET_CACHE=${PICO2D_FLASH_OFFSET_CACHE})
-target_link_libraries(${PROJECT_NAME} ${BOOTLOADER_LIBS} #[[ pico2d-skeleton ]])
+add_executable(${PROJECT_NAME} main.cpp menu.cpp tests.cpp usb_disk.cpp)
+# first: its tusb_config.h, not the SDK's
+target_include_directories(${PROJECT_NAME} BEFORE PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+target_link_libraries(${PROJECT_NAME} retropico-common pico2d-skeleton)
 
 if (NOT PLATFORM_LINUX)
+    # small: it has a 192 KB bank (memmap_defines.ld), in debug builds too
+    target_compile_options(${PROJECT_NAME} PRIVATE -Os)
+    # its USB port is the SD card drive, never a console
+    target_compile_definitions(${PROJECT_NAME} PRIVATE P2D_NO_STDIO_USB)
+    target_link_libraries(${PROJECT_NAME} tinyusb_device pico_unique_id hardware_watchdog hardware_resets)
     retropico_setup_ld(${PROJECT_NAME} "${CMAKE_SOURCE_DIR}/src/bootloader/memmap_flashloader.ld")
+    pico_enable_stdio_usb(${PROJECT_NAME} 0)
 
-    # combine the bootloader (flashloader) and apps into one UF2 image
+    # combine the bootloader and apps into one UF2 image
     set(COMPLETE_UF2 ${CMAKE_BINARY_DIR}/retropico.uf2)
 
     set(RETROPICO_APPS_UF2 ${CMAKE_BINARY_DIR}/src/cores/mdpico/${CMAKE_PROJECT_NAME}-md.uf2)
