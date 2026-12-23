@@ -10,25 +10,27 @@
 using namespace p2d;
 using namespace retropico;
 
-// one line per system, in this order (no SNES and ARCADE on the RP2040), then SETTINGS
+// one line per system, in alphabetical order (no GENESIS, SUPER NES and ARCADE on the RP2040), then SETTINGS
 static const struct {
     Core::Type core;
     const char *icon;
     const char *name;
 } s_lines[] = {
-    {Core::Nes, "res:/romfs/nes.bmp", "NES"},
-    {Core::Gb, "res:/romfs/gameboy.bmp", "GAME BOY"},
-    {Core::Sms, "res:/romfs/sms.bmp", "MASTER SYSTEM"},
-    {Core::Gg, "res:/romfs/gamegear.bmp", "GAME GEAR"},
-    {Core::Genesis, "res:/romfs/megadrive.bmp", "GENESIS"},
-#if RETROPICO_HAS_SNES
-    {Core::Snes, "res:/romfs/snes.bmp", "SUPER NES"},
-#endif
-    {Core::Pce, "res:/romfs/pce.bmp", "PC ENGINE"},
-    {Core::Ngp, "res:/romfs/ngp.bmp", "NEOGEO POCKET"},
-    {Core::Lynx, "res:/romfs/lynx.bmp", "ATARI LYNX"},
 #if RETROPICO_HAS_ARCADE
     {Core::Arcade, "res:/romfs/arcade.bmp", "ARCADE"},
+#endif
+    {Core::Lynx, "res:/romfs/lynx.bmp", "ATARI LYNX"},
+    {Core::Gb, "res:/romfs/gameboy.bmp", "GAME BOY"},
+    {Core::Gg, "res:/romfs/gamegear.bmp", "GAME GEAR"},
+#if RETROPICO_HAS_MD
+    {Core::Genesis, "res:/romfs/megadrive.bmp", "GENESIS"},
+#endif
+    {Core::Sms, "res:/romfs/sms.bmp", "MASTER SYSTEM"},
+    {Core::Ngp, "res:/romfs/ngp.bmp", "NEOGEO POCKET"},
+    {Core::Nes, "res:/romfs/nes.bmp", "NES"},
+    {Core::Pce, "res:/romfs/pce.bmp", "PC ENGINE"},
+#if RETROPICO_HAS_SNES
+    {Core::Snes, "res:/romfs/snes.bmp", "SUPER NES"},
 #endif
 };
 static constexpr int s_count = sizeof(s_lines) / sizeof(s_lines[0]);
@@ -46,7 +48,8 @@ Core::Type Menu::coreForLine(int line) {
 
 uint8_t Menu::lineForCore(int core) {
     for (uint8_t i = 0; i < s_count; i++) if (s_lines[i].core == core) return i;
-    return 0;
+    // not on this chip, or a corrupt config
+    return core == Core::Nes ? 0 : lineForCore(Core::Nes);
 }
 
 std::string Menu::nameForCore(int core) {

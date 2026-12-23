@@ -14,9 +14,11 @@ namespace retropico {
     class Core : public P2DPlatform {
     public:
 #if defined(PICO_RP2040) && PICO_RP2040
+#define RETROPICO_HAS_MD 0
 #define RETROPICO_HAS_SNES 0
 #define RETROPICO_HAS_ARCADE 0
 #else
+#define RETROPICO_HAS_MD 1
 #define RETROPICO_HAS_SNES 1
 #define RETROPICO_HAS_ARCADE 1
 #endif
@@ -25,13 +27,21 @@ namespace retropico {
             Gb = 1,
             Sms = 2,
             Gg = 3,
-            Genesis = 4,
+            Genesis = 4,        // RP2350 / Linux only
             Snes = 5,           // RP2350 / Linux only
             Pce = 6,
             Ngp = 7,
             Lynx = 8,
             Arcade = 9          // RP2350 / Linux only: standalone cores (sd:/cores/<ext>.bin)
         };
+
+        // the core is built for this chip
+        static bool isAvailable(int core) {
+            if (core == Genesis) return RETROPICO_HAS_MD;
+            if (core == Snes) return RETROPICO_HAS_SNES;
+            if (core == Arcade) return RETROPICO_HAS_ARCADE;
+            return true;
+        }
 
         explicit Core(const p2d::Display::Settings &displaySettings, const Core::Type &core);
 

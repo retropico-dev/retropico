@@ -30,7 +30,7 @@ Each system is its own emulator, written for the RP2040 / RP2350 and kept in its
 | NES / Famicom | [nespico](https://github.com/retropico-dev/retropico-nes) | ✓ | ✓ | common mappers |
 | Game Boy / Game Boy Color | [gbpico](https://github.com/retropico-dev/retropico-gb) | ✓ | ✓ | MBC1/2/3 (+RTC)/5 |
 | Master System / Game Gear | [smspico](https://github.com/retropico-dev/retropico-sms) | ✓ | ✓ | |
-| Mega Drive / Genesis | [mdpico](https://github.com/retropico-dev/retropico-md) | ✓ | ✓ | |
+| Mega Drive / Genesis | [mdpico](https://github.com/retropico-dev/retropico-md) | | ✓ | needs more RAM than the RP2040 has |
 | PC Engine / TurboGrafx-16 | [pcepico](https://github.com/retropico-dev/retropico-pce) | ✓ | ✓ | HuCard |
 | Neo Geo Pocket / Color | [ngppico](https://github.com/retropico-dev/retropico-ngp) | ✓ | ✓ | needs the BIOS |
 | Atari Lynx | [lynxpico](https://github.com/retropico-dev/retropico-lynx) | ✓ | ✓ | needs the boot ROM |
@@ -39,7 +39,7 @@ Each system is its own emulator, written for the RP2040 / RP2350 and kept in its
 | Arcade: Toki (TAD 1989) | [tokipico](https://github.com/retropico-dev/retropico-toki) | | ✓ | standalone core, `.tok` pack, see [Arcade](#arcade) |
 | Arcade: Sunset Riders, Turtles in Time (Konami 1991), Parodius Da! (Konami 1990) | [konpico](https://github.com/retropico-dev/retropico-konami) | | ✓ | standalone core `kon.bin`, `.kon` packs, see [Arcade](#arcade), Sunset Riders at full speed (59.2 fps) |
 | Arcade: Shadow Dancer, Michael Jackson's Moonwalker (Sega System 18) | [s18pico](https://github.com/retropico-dev/retropico-system18) | | ✓ | standalone core `s18.bin`, `.s18` packs, see [Arcade](#arcade) |
-| Neo Geo (AES) | [neopico](https://github.com/retropico-dev/retropico-neogeo) | | ✓ | standalone core `neo.bin`, `.neo` packs; games over ~13 MB (Metal Slug) also need 8 MB of PSRAM, see [Arcade](#arcade) |
+| Neo Geo | [neopico](https://github.com/retropico-dev/retropico-neogeo) | | ✓ | standalone core `neo.bin`, `.neo` packs; games over ~13 MB (Metal Slug) also need 8 MB of PSRAM, see [Arcade](#arcade) |
 
 Each core's README lists what is emulated, the supported mappers / chips and the expected speed.
 
@@ -95,7 +95,7 @@ to link. The FatFs offset is passed to libpico2d (`PICO2D_FLASH_OFFSET_FATFS`) b
 | `0x078000` | 224 KB | NES core | `0x0b0000` |
 | `0x0b0000` | 192 KB | Game Boy core | `0x170000` |
 | `0x0e0000` | 192 KB | Master System / Game Gear core | `0x1f0000` |
-| `0x110000` | 384 KB | Mega Drive core | `0x270000` |
+| `0x110000` | 384 KB | Mega Drive core (RP2350 only) | `0x270000` |
 | `0x170000` | 384 KB | SNES core (RP2350 only) | `0x370000` |
 | `0x1d0000` | 224 KB | PC Engine core | `0x470000` |
 | `0x208000` | 256 KB | Neo Geo Pocket core | `0x4f0000` |
@@ -139,11 +139,23 @@ missing or wrong core is reported by the UI, and nothing is written to the flash
 |---|---|---|
 | Capcom CPS1 / CPS1.5 | `cores/cps.bin` | `.cps`, made on a PC from MAME zips with cpspico's [`tools/cps1pack.py`](https://github.com/retropico-dev/retropico-cps1/blob/main/tools/cps1pack.py) (`cps1pack.py ffight.zip -o ffight.cps`; QSound games also need `qsound.zip`) |
 | Toki | `cores/tok.bin` | `.tok`, from MAME's `toki.zip` with tokipico's [`tools/tokipack.py`](https://github.com/retropico-dev/retropico-toki/blob/main/tools/tokipack.py) (`tokipack.py toki.zip -o toki.tok`) |
-| Neo Geo | `cores/neo.bin` | `.neo`, from MAME's `neogeo.zip` (AES BIOS) and the game zip with neopico's [`tools/neopack.py`](https://github.com/retropico-dev/retropico-neogeo/blob/main/tools/neopack.py) (`neopack.py neogeo.zip mslug.zip -o mslug.neo`). Always one file in `roms/arcade`. A game bigger than `flash:` (Metal Slug: 22 MB, Metal Slug 2: 32 MB) has a second part (program, samples, the sprites that don't fit): only the first part is copied to `flash:`, the rest is loaded into PSRAM or streamed from the SD card while the game runs (needs PSRAM). Older packs with a separate `.nev` still work |
+| Neo Geo | `cores/neo.bin` | `.neo`, from MAME's `neogeo.zip` (UniBIOS 4.0) and the game zip with neopico's [`tools/neopack.py`](https://github.com/retropico-dev/retropico-neogeo/blob/main/tools/neopack.py) (`neopack.py neogeo.zip mslug.zip -o mslug.neo`). Always one file in `roms/arcade`. A game bigger than `flash:` (Metal Slug: 22 MB, Metal Slug 2: 32 MB) has a second part (program, samples, the sprites that don't fit): only the first part is copied to `flash:`, the rest is loaded into PSRAM or streamed from the SD card while the game runs (needs PSRAM). Older packs with a separate `.nev` still work |
 | Sunset Riders, Turtles in Time, Parodius Da! (Konami) | `cores/kon.bin` | `.kon`, made with konpico's [`tools/konpack.py`](https://github.com/retropico-dev/retropico-konami/blob/main/tools/konpack.py) from MAME's `ssriders.zip` (World 4 Players ver EAC: `konpack.py ssriders.zip -o ssriders.kon`) `tmnt2.zip` (US 4 Players ver UAA: `konpack.py tmnt2.zip -o tmnt2.kon`) or `parodius.zip` (World, set 1: `konpack.py parodius.zip -o parodius.kon`); the pack says which game it is |
 | Shadow Dancer, Michael Jackson's Moonwalker (Sega System 18) | `cores/s18.bin` | `.s18`, from MAME's `shdancer.zip` or `mwalk.zip` (World) with s18pico's [`tools/s18pack.py`](https://github.com/retropico-dev/retropico-system18/blob/main/tools/s18pack.py) (`s18pack.py shdancer.zip -o shdancer.s18`, needs numpy) |
 
-A pack takes 2–8 MB of the `flash:` space; the first launch copies it there, which takes a while for the
+**Supported games**, per core:
+
+| Core | Games |
+|---|---|
+| [Capcom CPS1 / CPS1.5](https://github.com/retropico-dev/retropico-cps1/blob/main/GAMES.md) | 34 games: Final Fight, Street Fighter II, Cadillacs and Dinosaurs, Ghouls'n Ghosts... |
+| [Neo Geo](https://github.com/retropico-dev/retropico-neogeo/blob/main/GAMES.md) | 62 games without PSRAM, 60 more with it, plus homebrew: Metal Slug, Samurai Shodown, The King of Fighters '94 to '97... |
+| [Konami](https://github.com/retropico-dev/retropico-konami/blob/main/GAMES.md) | Sunset Riders, Turtles in Time, Parodius Da! |
+| [Sega System 18](https://github.com/retropico-dev/retropico-system18/blob/main/GAMES.md) | Shadow Dancer, Michael Jackson's Moonwalker |
+| [Toki](https://github.com/retropico-dev/retropico-toki/blob/main/GAMES.md) | Toki |
+
+The CPS1 and Neo Geo lists come from MAME's data: most of their games should work but haven't been tried.
+
+A pack takes 2–13 MB of the `flash:` space; the first launch copies it there, which takes a while for the
 big ones. In game: A = button 1, B = button 2, SELECT = coin, START = start. Toki shows its DIP
 switch screen at power-on: press START. Neo Geo: A = A, B = B, SELECT = C, START = start.
 System 18: SELECT + A = button 3 (Shadow Dancer's ninja magic); the coin goes in when SELECT is released.

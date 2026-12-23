@@ -62,8 +62,7 @@ Ui::Ui(Platform *p) : Widget({0, 0}, p->getDisplay()->getSize()) {
     printf("Ui::Ui: creating needed directories\r\n");
     if (!Io::directoryExists("flash:/rom/")) Io::create("flash:/rom/");
     for (int core = Core::Type::Nes; core <= Core::Type::Arcade; core++) {
-        if (core == Core::Type::Snes && !RETROPICO_HAS_SNES) continue;
-        if (core == Core::Type::Arcade && !RETROPICO_HAS_ARCADE) continue;
+        if (!Core::isAvailable(core)) continue;
         if (!Io::directoryExists(Core::getRomsPath(core))) Io::create(Core::getRomsPath(core));
         if (!Io::directoryExists(Core::getSavesPath(core))) Io::create(Core::getSavesPath(core));
     }

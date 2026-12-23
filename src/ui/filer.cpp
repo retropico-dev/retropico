@@ -96,13 +96,14 @@ Filer::Filer(const Utility::Vec2i &pos, const Utility::Vec2i &size) : Widget(pos
 void Filer::load() {
     // load roms lists from sdcard
     for (int i = 0; i < ROMS_FOLDER_COUNT; i++) {
+        if (!Core::isAvailable(i)) continue;
         // the sd card (Linux: the image sd.img)
         m_files[i].load(Core::getRomsPath(i));
         printf("Filer::load: loaded %lu roms from %s\r\n", (unsigned long) m_files[i].size(), Core::getRomsPath(i).c_str());
     }
 
     // back to the last system and game (lineForCore() maps an unknown core, e.g. from a corrupt
-    // config, to the first line)
+    // config, to NES)
     const int savedIndex = Ui::getInstance()->getConfig()->getFilerCurrentCoreIndex();
     setCore(Menu::coreForLine(Menu::lineForCore(Ui::getInstance()->getConfig()->getFilerCurrentCore())));
     setSelection(savedIndex);
