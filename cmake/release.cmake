@@ -33,7 +33,7 @@ endif ()
 set(arcade_txt "")
 if (ARCADE)
     set(arcade_txt "
-Arcade games (Capcom CPS1, Toki, Konami, Neo Geo) go in roms/arcade as packs made on a PC with each
+Arcade games (Capcom CPS1, Toki, Konami, Sega System 18, Neo Geo) go in roms/arcade as packs made on a PC with each
 core's pack tool (see the retropico README). sdcard/cores holds the arcade cores: keep it on the card.
 ")
 endif ()

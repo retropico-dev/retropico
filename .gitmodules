@@ -37,3 +37,6 @@
 [submodule "external/cores/neopico"]
 	path = external/cores/neopico
 	url = https://github.com/retropico-dev/retropico-neogeo.git
+[submodule "external/cores/s18pico"]
+	path = external/cores/s18pico
+	url = https://github.com/retropico-dev/retropico-system18.git
