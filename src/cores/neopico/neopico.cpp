@@ -55,6 +55,7 @@ using namespace p2d;
 
 static NeoPico *s_core;
 static SaveWatch s_save_watch;
+static SaveWriter s_save_writer;
 static uint8_t *s_backup;           // arcade (MVS) battery-backed RAM, 64 KB (PSRAM): saved as game.srm
 
 static void backup_alloc() {
@@ -79,6 +80,14 @@ static void save_backup(const std::string &path) {
     if (writeSaveFile(path, s_backup, 0x10000)) printf("NeoPico: backup RAM saved to %s\r\n", path.c_str());
     else printf("NeoPico: could not save the backup RAM to %s\r\n", path.c_str());
 }
+
+// while the game runs: the changed blocks only, one per frame
+static void save_step() {
+    if (!s_save_writer.step()) return;
+    if (s_save_writer.ok()) printf("NeoPico: backup RAM saved (%lu KB changed)\r\n", (unsigned long) s_save_writer.written() / 1024);
+    else printf("NeoPico: could not save the backup RAM\r\n");
+}
+
 static int s_disp_w, s_disp_h, s_out_w, s_crop;
 static uint8_t *s_nev;                  // game.nev in RAM (PSRAM on the Pico)
 
@@ -686,7 +695,10 @@ bool NeoPico::loadRom(const Io::File &file) {
     printf("NeoPico: %s '%s'\r\n", h->name, h->title);
     if (resumeState()) load_state(m_savePath);
     setStateHandlers(save_state, load_state);     // in-game menu
-    if (s_backup) s_save_watch.sync(s_backup, 0x10000);    // as loaded: nothing to write yet
+    if (s_backup) {    // as loaded: nothing to write yet
+        s_save_watch.sync(s_backup, 0x10000);
+        s_save_writer.sync(s_backup, 0x10000);
+    }
 
     getDisplay()->clear();
 #ifdef PICO_BUILD
@@ -754,6 +766,12 @@ bool in_ram(NeoPico::loop)() {
     static uint64_t wait_us, audio_us, loop_us, last_loop;
     if (last_loop) loop_us += e0 - last_loop;
     last_loop = e0;
+    // the backup RAM: in the time left, or late anyway after 8 frames without any
+    static uint32_t save_wait;
+    if (s_save_writer.active() && (t + 3000 < deadline || ++save_wait > 8)) {
+        save_step();
+        save_wait = 0;
+    }
     if (t < deadline) {
         busy_wait_until(from_us_since_boot(deadline));
         wait_us += deadline - t;
@@ -807,6 +825,7 @@ bool in_ram(NeoPico::loop)() {
         frames = 0;
     }
 #else
+    if (s_save_writer.active()) save_step();
     s_audio_frames = 0;
     neo_run_frame(1, on_line);
     if (getOverlay()->isVisible()) getOverlay()->onDraw({});
@@ -814,7 +833,7 @@ bool in_ram(NeoPico::loop)() {
     frameDrawn();
     if (s_audio_frames) getAudio()->play(s_audio, s_audio_frames);
 #endif
-    if (s_backup && s_save_watch.poll(s_backup, 0x10000)) save_backup(m_sramPath);
+    if (s_backup && s_save_watch.poll(s_backup, 0x10000)) s_save_writer.start(m_sramPath);
     return true;
 }
 
@@ -825,6 +844,7 @@ void NeoPico::close() {
     io_flash_set_core1_pause(nullptr, nullptr);
     st7789_idle = nullptr;
 #endif
+    s_save_writer.stop();
     save_backup(m_sramPath);
     save_state(m_savePath);
 }

@@ -5,7 +5,11 @@
 #define RETROPICO_SAVE_H
 
 #include <cstdint>
+#include <memory>
 #include <string>
+#include <vector>
+
+#include "io.h"
 
 namespace retropico {
     // Battery saves are written while the game runs too, not only when quitting (a handheld gets
@@ -27,6 +31,41 @@ namespace retropico {
         uint32_t m_saved = 0;
         uint32_t m_last = 0;
         uint32_t m_frames = 0;
+    };
+
+    // A big battery save (the Neo Geo's 64 KB), written a block at a time between the frames of the running game: only
+    // the blocks changed since they were last written, in place, in a file kept open meanwhile.
+    class SaveWriter {
+    public:
+        static constexpr uint32_t BLOCK = 1024;
+
+        // the data as loaded from its file (which may not exist yet)
+        void sync(const void *data, uint32_t size);
+
+        // starts writing (or starts over: what changed meanwhile)
+        void start(const std::string &path);
+
+        bool active() const { return m_active; }
+
+        // one step: opens the file, writes the next changed block, or closes the file. True when all is done
+        bool step();
+
+        // the last save: false if something could not be written (written again with the next one)
+        bool ok() const { return m_ok; }
+
+        uint32_t written() const { return m_written; }
+
+        // stops, closes the file
+        void stop();
+
+    private:
+        const uint8_t *m_data = nullptr;
+        uint32_t m_size = 0;
+        std::string m_path;
+        std::vector<uint32_t> m_hash;           // per block, as last written
+        std::unique_ptr<p2d::Io::File> m_file;
+        uint32_t m_block = 0, m_written = 0;
+        bool m_active = false, m_ok = true;
     };
 
     // writes a save file. An existing file of the same size is rewritten in place (no truncation
