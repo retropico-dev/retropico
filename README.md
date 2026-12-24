@@ -66,7 +66,11 @@ linked at its own flash offset. Only one of them runs at a time; switching is a 
 
 **Battery**: on boards that can read the battery voltage (see the pinout table), the UI header and the
 in-game menu show its level, in 6 squares (LiPo voltages: about 4.07 V and more is full, under 3.55 V is empty).
-The debug log has the same level in percent; it adds "usb" over 4.25 V, which is the USB supply, not the battery.
+The debug log has the same level in percent; it adds "usb" when USB is plugged in: the voltage is then the USB
+supply's, and the level is shown full (the board can't see the battery behind it).
+The RP2040-Plus measures the battery behind a diode: 300 mV are added to make up for it. To adjust it, charge the
+battery fully, unplug USB and compare the voltage of the log with a multimeter's (or 4.1 V), then change
+`PICO2D_BATTERY_DROP_MV` by the difference.
 
 **Saves** (`sd:/saves/<system>/`): the battery save (`.srm`, the game's own save) and a save state of the
 last session (`.sav`). The battery save is also written while playing, a few seconds after the game saved,
@@ -316,7 +320,8 @@ any free GPIOs, except that I2S LRCLK must be BCLK + 1. Buttons are active low w
 | SELECT / START | `BTN_SELECT` / `BTN_START` | 12 / 13 | 16 / 15 |
 | VOL+ / VOL- | `BTN_VOL_UP` / `BTN_VOL_DOWN` | 6 / 7 | 21 (R) / 22 (L) |
 | Power latch (driven high at boot) | `PWR_HOLD` | - | 28 |
-| Battery voltage (ADC) | `PICO_VSYS_PIN` (board) | 29 | 29 |
+| Battery voltage (ADC) | `VBAT` | 29 | 29 |
+| USB plugged in (high) | `VBUS` | 24 | - |
 | Debug UART TX / RX (`PICO_DEBUG_UART`, UART0 or 1 from the pins) | `UART_TX` / `UART_RX` | 16 / 17 | 0 / - |
 
 On the RP2350 board, these are wired but not used yet: X (7), Y (14), power button (12), LCD TE (17) and
