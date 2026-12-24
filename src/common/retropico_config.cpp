@@ -75,15 +75,15 @@ void Config::load(const Data &data, int32_t len) {
     m_data.filer_current_core = data.filer_current_core;   // checked by the ui (menu)
     m_data.filer_current_core_index = data.filer_current_core_index;
     m_data.new_game = data.new_game == 1;
-    if (len >= (int32_t) sizeof(Data)) {
-        m_data.auto_load_state = data.auto_load_state != 0;
-        m_data.frameskip = data.frameskip != 0;
-        m_data.show_fps = data.show_fps != 0;
-        m_data.neo_mode = data.neo_mode != 0;
-        m_data.lynx_tall = data.lynx_tall == 1;
-        m_data.state_slot = data.state_slot < 4 ? data.state_slot : 0;
-        memcpy(m_data.arcade_filter, data.arcade_filter, sizeof(m_data.arcade_filter));     // checked by the ui (filer)
-    }
+    // fields past len: data still has their defaults
+    m_data.auto_load_state = data.auto_load_state != 0;
+    m_data.frameskip = data.frameskip != 0;
+    m_data.show_fps = data.show_fps != 0;
+    m_data.neo_mode = data.neo_mode != 0;
+    m_data.lynx_tall = data.lynx_tall == 1;
+    m_data.snes_wide = data.snes_wide == 1;
+    m_data.state_slot = data.state_slot < 4 ? data.state_slot : 0;
+    memcpy(m_data.arcade_filter, data.arcade_filter, sizeof(m_data.arcade_filter));     // checked by the ui (filer)
     printf("Config::Config: volume %i, core %i, index %i\r\n", m_data.volume,
            m_data.filer_current_core, m_data.filer_current_core_index);
 }

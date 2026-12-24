@@ -48,6 +48,49 @@ static SNESPico *s_core;
 static SaveWatch s_save_watch;
 static int s_disp_w, s_disp_h, s_line_w, s_crop;
 
+#ifndef SN_SMALL
+// "WIDE" screen mode: the picture stretched to a 320 px wide screen (RP2350: the RP2040 has neither the
+// core 1 time nor, at 70 MHz, the LCD time for it)
+#define SNES_WIDE_W 320
+static bool s_wide;
+
+// average of two pairs of RGB565 pixels
+static inline uint32_t avg2(uint32_t a, uint32_t b) { return (a & b) + (((a ^ b) & 0xf7def7deu) >> 1); }
+
+// 256 -> 320: 4 pixels (a b c d) become 5, each the average of what it covers: a, (a+3b)/4, (b+c)/2,
+// (3c+d)/4, d. Every pixel gets the same width, so scrolling doesn't shimmer.
+static void in_ram(widen)(uint16_t *dst, const uint16_t *src) {
+    const auto *s = reinterpret_cast<const uint32_t *>(src);
+    for (int i = 0; i < SN_W / 4; i++, s += 2, dst += 5) {
+        const uint32_t ba = s[0], dc = s[1];
+        const uint32_t cb = ba >> 16 | dc << 16, da = (ba & 0xffffu) | (dc & 0xffff0000u);
+        const uint32_t m = avg2(avg2(cb, da), cb);
+        dst[0] = (uint16_t) ba;
+        dst[1] = (uint16_t) m;
+        dst[2] = (uint16_t) avg2(cb & 0xffffu, cb >> 16);
+        dst[3] = (uint16_t) (m >> 16);
+        dst[4] = (uint16_t) (dc >> 16);
+    }
+}
+#endif
+
+static bool can_widen() {
+#ifdef SN_SMALL
+    return false;
+#else
+    return s_disp_w >= SNES_WIDE_W;
+#endif
+}
+
+static void set_screen([[maybe_unused]] bool wide) {
+    s_line_w = SN_W < s_disp_w ? SN_W : s_disp_w;
+    s_crop = (SN_W - s_line_w) / 2;
+#ifndef SN_SMALL
+    s_wide = wide && can_widen();
+    if (s_wide) s_line_w = SNES_WIDE_W;
+#endif
+}
+
 #ifdef SN_SMALL
 // no buffer for the frame's sound: straight to the audio output, which paces the emulation (it waits
 // there while the output is full)
@@ -83,7 +126,7 @@ static void in_ram(on_audio)(const int16_t *lr, int frames) {
 // would otherwise wait; core 1 draws them too and sends finished lines to the display in order
 static volatile bool s_core1_run;
 #ifndef SN_SMALL
-static uint16_t __attribute__((aligned(4))) s_lines[2][SN_W];
+static uint16_t __attribute__((aligned(4))) s_lines[2][SNES_WIDE_W];
 static int s_buf;
 #endif
 
@@ -102,9 +145,13 @@ static void in_ram(on_line)(int y, const uint16_t *px) {
     uint16_t *dst = s_lines[s_buf];
     s_buf ^= 1;
     // the other buffer may still be on the wire; word copy (memcpy lives in flash)
-    const auto *src = reinterpret_cast<const uint32_t *>(px + s_crop);
-    auto *d = reinterpret_cast<uint32_t *>(dst);
-    for (int i = 0; i < s_line_w / 2; i++) d[i] = src[i];
+    if (s_wide) {
+        widen(dst, px);
+    } else {
+        const auto *src = reinterpret_cast<const uint32_t *>(px + s_crop);
+        auto *d = reinterpret_cast<uint32_t *>(dst);
+        for (int i = 0; i < s_line_w / 2; i++) d[i] = src[i];
+    }
 #endif
     Osd::line(dst, y, s_line_w);
     display->put(dst, (uint32_t) s_line_w);
@@ -271,6 +318,14 @@ static void core1_flash_resume() {
 #else
 static void on_line(int y, const uint16_t *px) {
     s_core->getDisplay()->setCursor((int16_t) ((s_disp_w - s_line_w) / 2), (int16_t) ((s_disp_h - SN_H) / 2 + y));
+#ifndef SN_SMALL
+    if (s_wide) {
+        static uint16_t line[SNES_WIDE_W];
+        widen(line, px);
+        s_core->getDisplay()->put(line, (uint32_t) s_line_w);
+        return;
+    }
+#endif
     s_core->getDisplay()->put(px + s_crop, (uint32_t) s_line_w);
 }
 #endif
@@ -279,8 +334,7 @@ SNESPico::SNESPico(const Display::Settings &displaySettings) : Core(displaySetti
     s_core = this;
     s_disp_w = displaySettings.displaySize.x;
     s_disp_h = displaySettings.displaySize.y;
-    s_line_w = SN_W < s_disp_w ? SN_W : s_disp_w;
-    s_crop = (SN_W - s_line_w) / 2;
+    set_screen(p_config->getSnesWide());
 #ifdef SN_SMALL
     getAudio()->setup(SNES_AUDIO_RATE, 256, 2, 6);  // 6 KB, 48 ms
 #else
@@ -289,6 +343,17 @@ SNESPico::SNESPico(const Display::Settings &displaySettings) : Core(displaySetti
     getAudio()->setup(SNES_AUDIO_RATE, 256, 2, 7);
 #endif
     getAudio()->setGain(1.5f);     // about the same loudness as the other cores
+}
+
+// in-game menu, "SCREEN" (core 1 stopped, screen cleared after)
+const char *SNESPico::screenMode() const {
+    if (!can_widen()) return nullptr;
+    return p_config->getSnesWide() ? "WIDE" : "NORMAL";
+}
+
+void SNESPico::nextScreenMode() {
+    p_config->setSnesWide(!p_config->getSnesWide());
+    set_screen(p_config->getSnesWide());
 }
 
 // ---- battery SRAM (.srm: raw bytes, like other emulators) ----

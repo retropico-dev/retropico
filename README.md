@@ -61,6 +61,13 @@ linked at its own flash offset. Only one of them runs at a time; switching is a 
    it was left. **START + SELECT** opens the in-game menu (state slots, auto load state, frameskip, fps,
    volume, reset); QUIT GAME there writes the save state and reboots into the UI.
 
+**Favorites and recent games**: B in a game list makes a game a favorite, or not any more (yellow star). The system
+menu (SELECT) starts with RECENT, the last 20 games played, and FAVORITES, up to 200 games, of all systems. They are
+text files, a game per line: `sd:/saves/recent.txt` and `sd:/saves/favorites.txt`.
+
+**Super Nintendo screen** (RP2350, 320x240 display): SCREEN = WIDE in the in-game menu stretches the 256 pixels to
+the full width.
+
 **Atari Lynx screen**: 320x204 (2x) on a 320x240 display. On a 240x240 one, 240x153 (the right proportions), or
 240x204 with SCREEN = TALL in the in-game menu (less black, but everything is a third taller).
 
@@ -78,6 +85,8 @@ so switching the console off without quitting keeps it; the save state is writte
 "new game" (START in the UI) skips the save state once; AUTO LOAD STATE = OFF (UI settings or in-game
 menu) always skips it. RESET GAME (in-game menu, press it twice) restarts the running game from power on: battery
 saves and state slots are kept, but quitting then writes the new session's save state over the old one.
+The in-game menu shows a small picture of the game for the selected state slot (a `.bmp` file next to the state;
+not for the Super Nintendo on the RP2040, which has no memory left for it).
 
 **PAL / NTSC:** Mega Drive and Super Nintendo games say it in their header; NES and Master System games go
 by their file name (No-Intro / GoodTools region tags: `(Europe)`, `(France)`, `(Europe, Australia)`,

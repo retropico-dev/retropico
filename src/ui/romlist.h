@@ -29,6 +29,9 @@ namespace retropico {
 
         [[nodiscard]] const char *name(size_t index) const { return &m_names[m_offsets[index]]; }
 
+        // index of a name in the sorted list, -1: not there
+        [[nodiscard]] int find(const char *name) const;
+
         // natural, case-insensitive compare (< 0, 0, > 0)
         static int compare(const char *a, const char *b);
 

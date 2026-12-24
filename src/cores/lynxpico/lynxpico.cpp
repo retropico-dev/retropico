@@ -187,6 +187,8 @@ const char *LynxPico::screenMode() const {
     return p_config->getLynxTall() ? "TALL" : "NORMAL";
 }
 
+int LynxPico::pictureHeight(int) const { return s_screen.h; }
+
 void LynxPico::nextScreenMode() {
     p_config->setLynxTall(!p_config->getLynxTall());
     set_screen(p_config->getLynxTall());

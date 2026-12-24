@@ -187,7 +187,9 @@ void Ui::drawHeader() {
 
     // right: the current system (or SETTINGS), with its icon
     const bool settings = p_settings->isVisible();
+    const auto list = p_filer->getList();
     const std::string name = settings ? "SETTINGS"
+                             : list != Filer::System ? Menu::nameForList(list)
                              : p_filer->getCore() == Core::Type::Arcade && !p_filer->getArcadeFilter().empty()
                                ? Menu::nameForArcade(p_filer->getArcadeFilter())
                                : Menu::nameForCore(p_filer->getCore());
@@ -205,7 +207,8 @@ void Ui::drawHeader() {
     Theme::text(x, ty, name, NeonYellow);
     // big screens: the system icon, and the logo on the left (no room for them on small ones)
     if (Theme::big) {
-        auto icon = settings ? p_menu->getSettingsIcon() : p_menu->getIcon(p_filer->getCore());
+        auto icon = settings ? p_menu->getSettingsIcon()
+                    : list != Filer::System ? p_menu->getListIcon(list) : p_menu->getIcon(p_filer->getCore());
         if (icon) icon->onDraw({(int16_t) (x - 20), (int16_t) ((h - 2 - 16) / 2), 16, 16});
         Theme::logo((int16_t) (Theme::pad + Theme::textWidth("RETROPICO", 2) / 2), (int16_t) ((h - 2 - 16) / 2), 2);
     } else {
@@ -229,8 +232,12 @@ void Ui::drawFooter() {
         if (Theme::big) Theme::hint(x, ty, "B", NeonPink, "BACK");
     } else {
         x = Theme::hint(x, ty, "A", NeonGreen, "PLAY");
-        x = Theme::hint(x, ty, Theme::big ? "START" : "ST", NeonYellow, "NEW");
-        if (Theme::big) Theme::hint(x, ty, "SEL", NeonCyan, "SYSTEMS");
+        const bool wide = Theme::W >= 300;
+        x = Theme::hint(x, ty, wide ? "START" : "ST", NeonYellow, "NEW");
+        if (Theme::big) {
+            x = Theme::hint(x, ty, "B", NeonPink, "FAV");
+            Theme::hint(x, ty, "SEL", NeonCyan, wide ? "SYSTEMS" : "MENU");
+        }
         right = p_filer->getPositionText();
     }
     if (!right.empty()) Theme::textRight((int16_t) (Theme::W - Theme::pad), ty, right, NeonCyan);

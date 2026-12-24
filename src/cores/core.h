@@ -61,7 +61,7 @@ namespace retropico {
         [[nodiscard]] bool resumeState() const { return m_resume; }
 
         // auto frameskip allowed (settings, in-game menu)
-        [[nodiscard]] bool frameskip() const { return m_frameskip; }
+        [[nodiscard]] bool frameskip() const { return m_frameskip && !m_menu_wait; }
 
         // the core's functions behind the in-game menu, called with the game paused (core 1 stopped):
         // the state slots, and the console's reset (battery saves kept)
@@ -135,6 +135,12 @@ namespace retropico {
 
         virtual void nextScreenMode() {}
 
+        // LCD lines of a picture of so many lines: the handhelds' small ones are shown 1.5 times bigger
+        [[nodiscard]] virtual int pictureHeight(int lines) const { return lines > 160 ? lines : lines * 3 / 2; }
+
+        // the picture for the save state slots: asked for, false if there can't be one
+        bool takeShot();
+
         // the in-game menu (START + SELECT): false to quit the game
         bool gameMenu();
 
@@ -146,6 +152,7 @@ namespace retropico {
         std::string m_error;
         bool m_resume = true;
         bool m_frameskip = true;
+        uint8_t m_menu_wait = 0;    // the menu opens in so many frames at most (the slots' picture is taken)
         StateFunc p_save_state = nullptr;
         StateFunc p_load_state = nullptr;
         ResetFunc p_reset = nullptr;

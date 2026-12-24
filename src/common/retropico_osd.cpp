@@ -11,6 +11,7 @@ volatile uint8_t Osd::s_volume = 0;
 volatile bool Osd::s_visible = false;
 volatile bool Osd::s_fps_on = false;
 volatile uint8_t Osd::s_fps = 0, Osd::s_drawn = 0;
+volatile int16_t Osd::s_y = -1, Osd::s_lines = 0, Osd::s_width = 0;
 
 // 3x5 digits (and '/'), a row per 3 bits, drawn 2x: the fps counter
 static const uint16_t s_digits[11] = {

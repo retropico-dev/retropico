@@ -34,6 +34,9 @@ static constexpr int s_count = sizeof(s_lines) / sizeof(s_lines[0]);
 Menu::Menu(const Utility::Vec2i &pos, const Utility::Vec2i &size) : Widget(pos, size) {
     for (const auto &line: s_lines) m_icons.push_back(new Bitmap(Io::File(line.icon), {0, 0}));
     p_settings_icon = new Bitmap(Io::File("res:/romfs/settings.bmp"), {0, 0});
+    p_list_icons[0] = new Bitmap(Io::File("res:/romfs/recent.bmp"), {0, 0});
+    p_list_icons[1] = new Bitmap(Io::File("res:/romfs/favorites.bmp"), {0, 0});
+    for (auto icon: p_list_icons) icon->setAlphaEnabled(true);
     for (auto icon: m_icons) icon->setAlphaEnabled(true);
     p_settings_icon->setAlphaEnabled(true);
 }
@@ -50,6 +53,10 @@ uint8_t Menu::lineForCore(int core) {
 
 std::string Menu::nameForCore(int core) {
     return s_lines[lineForCore(core)].name;
+}
+
+const char *Menu::nameForList(int list) {
+    return list == Filer::Recent ? "RECENT" : "FAVORITES";
 }
 
 std::string Menu::nameForArcade(const std::string &ext) {
@@ -73,8 +80,12 @@ void Menu::open() {
     const auto &cores = filer->getArcadeCores();
     m_lines.clear();
     m_line_index = 0;
+    for (const uint8_t list: {Filer::Recent, Filer::Favorites}) {
+        if (filer->getList() == list) m_line_index = lineCount();
+        m_lines.push_back({Line::List, list});
+    }
     for (uint8_t i = 0; i < s_count; i++) {
-        const bool current = s_lines[i].core == filer->getCore();
+        const bool current = filer->getList() == Filer::System && s_lines[i].core == filer->getCore();
         if (current) m_line_index = lineCount();
         m_lines.push_back({Line::System, i});
         // one core only: nothing to filter
@@ -95,6 +106,9 @@ void Menu::select() {
     const Line &line = m_lines[m_line_index];
     if (line.kind == Line::Settings) {
         ui->showSettings(true);
+    } else if (line.kind == Line::List) {
+        ui->showSettings(false);
+        ui->getFiler()->setList((Filer::List) line.index);
     } else {
         const auto filer = ui->getFiler();
         const bool arcadeCore = line.kind == Line::ArcadeCore;
@@ -155,23 +169,26 @@ void Menu::onDraw(const Utility::Vec4i &bounds) {
         const int16_t y = (int16_t) (py + 4 + i * rowH);
         const Line &l = m_lines[line];
         const bool settings = l.kind == Line::Settings, arcadeCore = l.kind == Line::ArcadeCore;
+        const bool list = l.kind == Line::List;
         const bool sel = line == m_line_index;
         if (sel) {
             d->fillRect((int16_t) (px + 2), y, (int16_t) (pw - 4), rowH, SelectBg);
             d->fillRect((int16_t) (px + 2), y, 2, rowH, NeonCyan);
         }
         if (!arcadeCore) {
-            Bitmap *icon = settings ? p_settings_icon : m_icons[l.index];
+            Bitmap *icon = settings ? p_settings_icon : list ? getListIcon(l.index) : m_icons[l.index];
             icon->onDraw({(int16_t) (px + 7), (int16_t) (y + (rowH - 16) / 2), 16, 16});
         }
         const int16_t ty = (int16_t) (y + (rowH - Theme::CH) / 2);
         const auto filer = Ui::getInstance()->getFiler();
         const std::string name = settings ? "SETTINGS"
+                                 : list ? nameForList(l.index)
                                  : arcadeCore ? "- " + nameForArcade(filer->getArcadeCores()[l.index].ext)
                                  : s_lines[l.index].name;
         Theme::text((int16_t) (px + 28), ty, name, sel ? TextLight : TextDim);
         if (!settings && big) {
-            const size_t n = arcadeCore ? filer->getArcadeCores()[l.index].count
+            const size_t n = list ? filer->getListCount((Filer::List) l.index)
+                             : arcadeCore ? filer->getArcadeCores()[l.index].count
                                         : filer->getCount(s_lines[l.index].core);
             Theme::textRight((int16_t) (px + pw - 6), ty, std::to_string(n), sel ? NeonCyan : Grid);
         }

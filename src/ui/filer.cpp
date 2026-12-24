@@ -11,6 +11,7 @@
 #include "retropico_theme.h"
 #include <strings.h>
 
+#include <algorithm>
 #include <functional>
 
 
@@ -93,6 +94,9 @@ Filer::Filer(const Utility::Vec2i &pos, const Utility::Vec2i &size) : Widget(pos
     p_platform->getInput()->setRepeatDelay(INPUT_DELAY_UI);
 }
 
+// the lists of games of all systems, in the settings: after the systems
+#define LIST_ID 0x40
+
 // "Metal Slug.NEO" -> "neo"
 static std::string extension(const char *file) {
     const char *dot = strrchr(file, '.');
@@ -102,13 +106,54 @@ static std::string extension(const char *file) {
 }
 
 int Filer::count() const {
+    if (m_list != System) return (int) m_view.size();
     if (m_core == Core::Type::Arcade && !m_arcade_filter.empty()) return (int) m_arcade_view.size();
     return (int) m_files[m_core].size();
 }
 
-const char *Filer::gameName(int index) const {
+Filer::Game Filer::game(int index) const {
+    if (m_list != System) return m_view[index];
     if (m_core == Core::Type::Arcade && !m_arcade_filter.empty()) index = m_arcade_view[index];
-    return m_files[m_core].name(index);
+    return {(uint8_t) m_core, (uint16_t) index};
+}
+
+const char *Filer::gameName(int index) const {
+    const Game g = game(index);
+    return m_files[g.core].name(g.index);
+}
+
+bool Filer::isFavorite(const Game &game) const {
+    return std::find(m_favorites.begin(), m_favorites.end(), game) != m_favorites.end();
+}
+
+void Filer::updateLibrary() {
+    const auto resolve = [this](const std::vector<std::string> &keys, std::vector<Game> &games) {
+        games.clear();
+        for (const auto &key: keys) {
+            std::string name;
+            const int core = Library::parse(key, &name);
+            const int index = core >= 0 ? m_files[core].find(name.c_str()) : -1;
+            if (index >= 0) games.push_back({(uint8_t) core, (uint16_t) index});
+        }
+    };
+    resolve(m_library.recent(), m_recent);
+    resolve(m_library.favorites(), m_favorites);
+    std::sort(m_favorites.begin(), m_favorites.end(), [this](const Game &a, const Game &b) {
+        const int c = RomList::compare(m_files[a.core].name(a.index), m_files[b.core].name(b.index));
+        return c ? c < 0 : a.core < b.core;
+    });
+}
+
+void Filer::toggleFavorite(int index) {
+    const Game g = game(index);
+    const bool on = !isFavorite(g);
+    if (!m_library.setFavorite(Library::key(g.core, gameName(index)), on)) {
+        Ui::getInstance()->showMessage(on && m_library.favorites().size() >= Library::MAX_FAVORITES
+                                       ? "The favorites list is full" : "Could not write to the SD card", 3000);
+        return;
+    }
+    // (the list of favorites on screen stays as it is until it is opened again: B again puts the game back)
+    updateLibrary();
 }
 
 void Filer::setArcadeFilter(const std::string &ext) {
@@ -146,7 +191,11 @@ void Filer::load() {
         it->count++;
     }
     setArcadeFilter(Ui::getInstance()->getConfig()->getArcadeFilter());
-    setCore(Menu::coreForLine(Menu::lineForCore(Ui::getInstance()->getConfig()->getFilerCurrentCore())));
+    m_library.load();
+    updateLibrary();
+    const int saved = Ui::getInstance()->getConfig()->getFilerCurrentCore();
+    if (saved == LIST_ID + Recent || saved == LIST_ID + Favorites) setList((List) (saved - LIST_ID));
+    else setCore(Menu::coreForLine(Menu::lineForCore(saved)));
     setSelection(savedIndex);
 }
 
@@ -191,6 +240,12 @@ static bool isSameFile(const std::string &sdPath, const std::string &flashPath) 
     return true;
 }
 
+void Filer::onUpdate(Time delta) {
+    // (onInput() is not called for a release)
+    if (!(p_platform->getInput()->getRawButtons() & Input::Button::B2)) m_favorite_held = false;
+    Widget::onUpdate(delta);
+}
+
 bool Filer::onInput(const uint16_t &buttons) {
     if (!isVisible()) return false;
 
@@ -212,6 +267,13 @@ bool Filer::onInput(const uint16_t &buttons) {
         return true;
     }
 
+    // B: favorite or not
+    if (buttons & Input::Button::B2) {
+        if (!m_favorite_held && m_index < count) toggleFavorite(m_index);
+        m_favorite_held = true;
+        return true;
+    }
+
     return Widget::onInput(buttons);
 }
 
@@ -226,10 +288,11 @@ static std::string displayName(const char *file, bool *zip) {
 
 void Filer::launch(int index, bool newGame) {
         const std::string name = gameName(index);
-        const std::string path = Core::getRomsPath(m_core) + "/" + name;
+        const int core = game(index).core;
+        const std::string path = Core::getRomsPath(core) + "/" + name;
 
         // arcade games: their standalone core (sd:/cores/<ext>.bin) goes to the arcade bank first
-        if (m_core == Core::Type::Arcade) {
+        if (core == Core::Type::Arcade) {
             Ui::getInstance()->showLoading("Installing the arcade core...", 0);
             int lastCoreProgress = -1;
             const std::string err = installArcadeCore(name, [&lastCoreProgress](const uint8_t progress) {
@@ -247,7 +310,7 @@ void Filer::launch(int index, bool newGame) {
         // zipped roms (console systems; arcade packs are never zipped): the rom inside goes to flash
         // decompressed, under its own name (which also names its saves)
         ZipEntry zip;
-        const bool zipped = m_core != Core::Type::Arcade && name.size() > 4
+        const bool zipped = core != Core::Type::Arcade && name.size() > 4
                             && strcasecmp(name.c_str() + name.size() - 4, ".zip") == 0;
         if (zipped && !zipFind(path, &zip)) {
             printf("Filer: %s: no rom found in the zip (or zip64 / encrypted / unsupported method)\r\n", path.c_str());
@@ -296,7 +359,7 @@ void Filer::launch(int index, bool newGame) {
         };
         const auto copyRom = [&] {
             return zipped ? zipExtract(path, zip, flashPath, onProgress)
-                          : Io::copy(path, flashPath, onProgress, m_core == Core::Type::Arcade ? flashLength(path) : 0);
+                          : Io::copy(path, flashPath, onProgress, core == Core::Type::Arcade ? flashLength(path) : 0);
         };
         // the space for the whole file is reserved first: a copy that failed with it stopped on the sd card (or
         // a damaged zip), nothing to change in the flash for that
@@ -326,6 +389,8 @@ void Filer::launch(int index, bool newGame) {
 
         if (success) {
             printf("Filer: copy done... writing config to flash...\r\n");
+            m_library.played(Library::key(core, name));
+            if (m_list == Recent) Ui::getInstance()->getConfig()->setFilerCurrentCoreIndex(0);  // it is the first now
             // write config
             Ui::getInstance()->getConfig()->setNewGame(newGame);
             Ui::getInstance()->getConfig()->save();
@@ -334,7 +399,7 @@ void Filer::launch(int index, bool newGame) {
             static const char *magics[ROMS_FOLDER_COUNT] = {
                 "NES", "GB", "SMS", "SMS", "MD", "SNES", "PCE", "NGP", "LYNX", "ARCADE"
             };
-            Boot::setCore(magics[m_core], displayName(romName.c_str(), &zipTag));
+            Boot::setCore(magics[core], displayName(romName.c_str(), &zipTag));
 
             printf("Filer: done... rebooting to bootloader...\r\n");
             m_done = true;
@@ -348,10 +413,42 @@ void Filer::launch(int index, bool newGame) {
                                        : "Loading failed: check the SD card", 4000);
 }
 
+// the system of a game, in 4 letters
+static std::string systemTag(int core, const char *file) {
+    static const char *tags[ROMS_FOLDER_COUNT] = {"NES", "GB", "SMS", "GG", "MD", "SNES", "PCE", "NGP", "LYNX", "ARC"};
+    if (core != Core::Type::Arcade) return tags[core];
+    std::string ext = extension(file);
+    if (ext == "cps") return "CPS1";
+    if (ext == "cp2") return "CPS2";
+    if (ext == "tok") return "TOKI";
+    for (auto &c: ext) c = (char) toupper((unsigned char) c);
+    return ext.substr(0, 4);
+}
+
+#define STAR_W 7
+
+static void drawStar(Display *d, int16_t x, int16_t y, uint16_t color) {
+    static const uint8_t star[STAR_W] = {0x08, 0x08, 0x7f, 0x3e, 0x1c, 0x36, 0x22};
+    for (int16_t r = 0; r < STAR_W; r++)
+        for (int16_t c = 0; c < STAR_W; c++)
+            if (star[r] >> (STAR_W - 1 - c) & 1) d->drawFastHLine((int16_t) (x + c), (int16_t) (y + r), 1, color);
+}
+
 void Filer::onDraw(const Utility::Vec4i &bounds) {
     auto d = p_platform->getDisplay();
     const int count = this->count();
 
+    if (count == 0 && m_list != System) {
+        const int16_t cy = (int16_t) (bounds.y + bounds.h / 2);
+        Theme::textCentered((int16_t) (Theme::W / 2), (int16_t) (cy - Theme::CH * (Theme::big ? 3 : 2)),
+                            m_list == Recent ? "NOTHING PLAYED" : "NO FAVORITES", NeonPink, Theme::big ? 2 : 1);
+        Theme::textCentered((int16_t) (Theme::W / 2), (int16_t) (cy + 2),
+                            m_list == Recent ? Theme::big ? "The last games will be here" : "no game yet"
+                                             : Theme::big ? "Press B on a game to add it" : "B: add a game",
+                            TextDim);
+        Widget::onDraw(bounds);
+        return;
+    }
     if (count == 0) {
         // nothing for this system: where to put games
         const int16_t cy = (int16_t) (bounds.y + bounds.h / 2);
@@ -376,10 +473,19 @@ void Filer::onDraw(const Utility::Vec4i &bounds) {
         const int16_t ty = (int16_t) (y + (Theme::rowH - Theme::CH) / 2 + (Theme::big ? 1 : 0));
         const bool sel = index == m_index;
         bool zip;
+        const Game g = game(index);
         const std::string name = displayName(gameName(index), &zip);
         int16_t tx = (int16_t) (x0 + (Theme::big ? 10 : 8));
         int16_t tw = (int16_t) (w - (tx - x0) - 2);
-        if (zip && Theme::big) tw = (int16_t) (tw - Theme::textWidth("ZIP") - 6);
+        // at the right: the system in the lists of all systems, or a zip; a star for the favorites
+        const std::string tag = !Theme::big ? "" : m_list != System ? systemTag(g.core, gameName(index)) : zip ? "ZIP" : "";
+        const bool star = isFavorite(g);
+        int16_t right = (int16_t) (x0 + w - 4);
+        const int16_t tagX = right;
+        if (!tag.empty()) right = (int16_t) (right - Theme::textWidth(tag) - 6);
+        const int16_t starX = (int16_t) (right - STAR_W);
+        if (star) right = (int16_t) (starX - 4);
+        tw = std::min(tw, (int16_t) (right - tx));
         if (sel) {
             d->fillRect(x0, y, w, Theme::rowH, SelectBg);
             d->drawFastHLine(x0, y, w, NeonPink);
@@ -390,7 +496,8 @@ void Filer::onDraw(const Utility::Vec4i &bounds) {
             if (index & 1) d->fillRect(x0, y, w, Theme::rowH, RowAlt);
             Theme::textClipped(tx, ty, tw, name, Theme::blend(TextDim, TextLight, 110));
         }
-        if (zip && Theme::big) Theme::textRight((int16_t) (x0 + w - 4), ty, "ZIP", sel ? NeonYellow : Grid);
+        if (!tag.empty()) Theme::textRight(tagX, ty, tag, sel ? NeonYellow : m_list != System ? Theme::blend(NeonCyan, Night, 110) : Grid);
+        if (star) drawStar(d, starX, ty, NeonYellow);
     }
 
     // scroll bar
@@ -429,7 +536,18 @@ void Filer::setSelection(int index) {
     Ui::getInstance()->getConfig()->setFilerCurrentCoreIndex(m_index);
 }
 
+void Filer::setList(List list) {
+    if (list == System) return setCore(m_core);
+    m_list = list;
+    m_view = list == Recent ? m_recent : m_favorites;
+    m_index = m_first = 0;
+    m_select_clock.restart();
+    Ui::getInstance()->getConfig()->setFilerCurrentCores((uint8_t) (LIST_ID + list));
+    setSelection(0);
+}
+
 void Filer::setCore(const Core::Type &core) {
+    m_list = System;
     m_core = core;
     m_index = m_first = 0;
     m_select_clock.restart();

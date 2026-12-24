@@ -70,6 +70,13 @@ void RomList::sort() {
     });
 }
 
+int RomList::find(const char *name) const {
+    const auto it = std::lower_bound(m_offsets.begin(), m_offsets.end(), name, [this](uint32_t o, const char *n) {
+        return compare(&m_names[o], n) < 0;
+    });
+    return it != m_offsets.end() && !strcmp(&m_names[*it], name) ? (int) (it - m_offsets.begin()) : -1;
+}
+
 void RomList::load(const std::string &path) {
     clear();
     Io::FatFs::list_files(path, [this](const Io::File::Info &file) {

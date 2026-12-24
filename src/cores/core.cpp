@@ -6,6 +6,7 @@
 #include "core.h"
 #include "retropico_boot.h"
 #include "retropico_osd.h"
+#include "retropico_shot.h"
 #include "retropico_theme.h"
 
 using namespace p2d;
@@ -45,9 +46,18 @@ bool Core::loop() {
 
     // START + SELECT: the in-game menu
     const uint16_t raw = getInput()->getRawButtons();
-    if ((raw & Input::Button::START) && (raw & Input::Button::SELECT)) {
-        if (!gameMenu()) return false;
+    if (m_menu_wait) {
+        // the picture is there, or won't be (frames can be late, not that much)
+        if (!Shot::isArmed() || --m_menu_wait == 0) {
+            m_menu_wait = 0;
+            if (!gameMenu()) return false;
+        }
+    } else if ((raw & Input::Button::START) && (raw & Input::Button::SELECT)) {
+        // first a small picture of the game, for the save state slots: one more frame, drawn
+        if (takeShot()) m_menu_wait = 5;
+        else if (!gameMenu()) return false;
     }
+    if (m_menu_wait) p_input->clearButtons();     // the game doesn't see START + SELECT
 
     // fps counter
     Osd::showFps(p_config->getShowFps(), (uint8_t) (getFps() + 0.5f), (uint8_t) (getDrawnFps() + 0.5f));
@@ -84,6 +94,21 @@ static const char *menuLabel(int item) {
     }
 }
 
+bool Core::takeShot() {
+#ifdef PICO_BUILD
+    return Shot::arm(Osd::width(), Osd::lines(), pictureHeight(Osd::lines()));
+#else
+    // Linux: there is a frame buffer, with the last picture and the black around it
+    const auto display = getDisplay();
+    const int w = display->getSize().x, h = display->getSize().y;
+    if (!Shot::arm(w, h, h)) return false;
+    const auto surface = display->getFramebuffer();
+    for (int y = 0; y < h; y++)
+        Shot::line(reinterpret_cast<const uint16_t *>(surface->getPixels() + y * display->getPitch()), y, w);
+    return true;
+#endif
+}
+
 bool Core::gameMenu() {
     auto display = getDisplay();
     Theme::init(display);
@@ -104,6 +129,8 @@ bool Core::gameMenu() {
     const int16_t rowH = (int16_t) std::min<int>(big ? 16 : 11, (Theme::H - titleH - footH) / count);
     const int16_t ph = (int16_t) (titleH + count * rowH + footH);
     const int16_t px = (int16_t) ((Theme::W - pw) / 2), py = (int16_t) ((Theme::H - ph) / 2);
+    // the picture of the selected slot, under the state lines, at the right
+    const auto picturePath = [&](int s) { return getStatePath(s) + ".bmp"; };
     int line = 0, slot = p_config->getStateSlot(), batteryLevel = -1;
     std::string status;
     bool done = false, quit = false, redraw = true, firstDraw = true, confirm = false;
@@ -162,6 +189,8 @@ bool Core::gameMenu() {
                     }
                 }
             }
+            if (big && (items[line] == SaveState || items[line] == LoadState) && Io::fileExists(getStatePath(slot)))
+                Shot::draw(display, picturePath(slot), (int16_t) (px + pw - 7), (int16_t) (py + titleH + 3 * rowH), NeonCyan);
             const int16_t sy = (int16_t) (py + ph - (big ? 15 : 11));
             Theme::textCentered((int16_t) (Theme::W / 2), sy, status.empty() ? "B: BACK TO THE GAME" : status,
                                 status.empty() ? TextDim : NeonGreen);
@@ -238,7 +267,9 @@ bool Core::gameMenu() {
                     confirm = true;
                 }
             } else if (index == SaveState && p_save_state) {
-                status = p_save_state(getStatePath(slot)) ? "STATE SAVED" : "COULD NOT SAVE THE STATE";
+                const bool ok = p_save_state(getStatePath(slot));
+                Shot::save(picturePath(slot));
+                status = ok ? "STATE SAVED" : "COULD NOT SAVE THE STATE";
             } else if (index == LoadState && p_load_state) {
                 if (Io::fileExists(getStatePath(slot))) {
                     // back to the game, from the loaded state
@@ -263,6 +294,10 @@ bool Core::gameMenu() {
             done = true;
         }
     }
+
+    // quitting saves the automatic state (close())
+    if (quit && p_save_state) Shot::save(picturePath(0));
+    Shot::release();
 
     // buttons released before the game sees them again
     while (p_input->getRawButtons() && !(p_input->getRawButtons() & Input::Button::QUIT)) {

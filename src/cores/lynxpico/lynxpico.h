@@ -22,6 +22,8 @@ namespace retropico {
         [[nodiscard]] const char *screenMode() const override;
 
         void nextScreenMode() override;
+
+        [[nodiscard]] int pictureHeight(int lines) const override;
     };
 }
 

@@ -65,6 +65,11 @@ namespace retropico {
 
         void setLynxTall(bool on) { m_data.lynx_tall = on ? 1 : 0; }
 
+        // Super Nintendo on a 320 px wide screen (RP2350): the 256 pixels stretched to the full width
+        bool getSnesWide() { return m_data.snes_wide != 0; }
+
+        void setSnesWide(bool on) { m_data.snes_wide = on ? 1 : 0; }
+
         // in-game save state slot (0 = the automatic one, resumed by A)
         uint8_t getStateSlot() { return m_data.state_slot; }
 
@@ -95,6 +100,7 @@ namespace retropico {
             char arcade_filter[4] = {};     // arcade games shown: this extension's, all if empty
             uint8_t reserved[4] = {};       // (3 were the SD / CPU clocks, now set in the bootloader)
             uint8_t lynx_tall = 0;
+            uint8_t snes_wide = 0;
         };
 
         void load(const Data &data, int32_t len);
