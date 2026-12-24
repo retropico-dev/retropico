@@ -63,12 +63,15 @@ namespace retropico {
         // auto frameskip allowed (settings, in-game menu)
         [[nodiscard]] bool frameskip() const { return m_frameskip; }
 
-        // the core's save state functions, for the in-game menu (state slots)
+        // the core's functions behind the in-game menu, called with the game paused (core 1 stopped):
+        // the state slots, and the console's reset (battery saves kept)
         typedef bool (*StateFunc)(const std::string &path);
+        typedef void (*ResetFunc)();
 
-        void setStateHandlers(StateFunc save, StateFunc load) {
+        void setMenuHandlers(StateFunc save, StateFunc load, ResetFunc reset) {
             p_save_state = save;
             p_load_state = load;
+            p_reset = reset;
         }
 
         // state file of a slot: 0 is the automatic one (saved on exit, resumed by A in the ui)
@@ -145,6 +148,7 @@ namespace retropico {
         bool m_frameskip = true;
         StateFunc p_save_state = nullptr;
         StateFunc p_load_state = nullptr;
+        ResetFunc p_reset = nullptr;
     };
 }
 

@@ -399,7 +399,7 @@ bool S16Pico::loadRom(const Io::File &file) {
     // work RAM, then resume where the game was left (both saved by close())
     load_nvram(m_sramPath);
     if (resumeState()) load_state(m_savePath);
-    setStateHandlers(save_state, load_state);     // in-game menu
+    setMenuHandlers(save_state, load_state, s16_reset);    // in-game menu
 
     getDisplay()->clear();
 #ifdef PICO_BUILD

@@ -302,7 +302,7 @@ bool MDPico::loadRom(const Io::File &file) {
     // holds the SRAM too, so they agree)
     load_sram(m_sramPath);
     if (resumeState()) load_state(m_savePath);
-    setStateHandlers(save_state, load_state);     // in-game menu
+    setMenuHandlers(save_state, load_state, md_reset);    // in-game menu
     s_save_watch.sync(md_cart.sram, md_cart.sram ? md_cart.sram_size : 0);
 
     getDisplay()->clear();

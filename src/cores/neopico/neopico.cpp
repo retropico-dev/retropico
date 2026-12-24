@@ -663,7 +663,7 @@ bool NeoPico::loadRom(const Io::File &file) {
     neo_reset();
     printf("NeoPico: %s '%s'\r\n", h->name, h->title);
     if (resumeState()) load_state(m_savePath);
-    setStateHandlers(save_state, load_state);     // in-game menu
+    setMenuHandlers(save_state, load_state, neo_reset);    // in-game menu
     if (s_backup) {    // as loaded: nothing to write yet
         s_save_watch.sync(s_backup, 0x10000);
         s_save_writer.sync(s_backup, 0x10000);

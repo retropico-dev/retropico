@@ -238,7 +238,7 @@ bool NGPPico::loadRom(const Io::File &file) {
     // game saves, then resume where the game was left (both saved by close())
     load_sram(m_sramPath);
     if (resumeState()) load_state(m_savePath);
-    setStateHandlers(save_state, load_state);     // in-game menu
+    setMenuHandlers(save_state, load_state, ngp_reset);    // in-game menu
 
     getDisplay()->clear();
 #ifdef PICO_BUILD

@@ -66,7 +66,7 @@ bool Core::loop() {
 // picture straight to the LCD, redrawn only when something changes.
 
 namespace {
-    enum MenuItem { Resume, SaveState, LoadState, AutoLoad, Frameskip, ShowFps, Screen, Volume, Quit, MenuCount };
+    enum MenuItem { Resume, SaveState, LoadState, AutoLoad, Frameskip, ShowFps, Screen, Volume, Reset, Quit, MenuCount };
 }
 
 static const char *menuLabel(int item) {
@@ -79,6 +79,7 @@ static const char *menuLabel(int item) {
         case ShowFps: return "SHOW FPS";
         case Screen: return "SCREEN";
         case Volume: return "VOLUME";
+        case Reset: return "RESET GAME";
         default: return "QUIT GAME";
     }
 }
@@ -93,15 +94,19 @@ bool Core::gameMenu() {
     const bool big = Theme::big;
     // the lines of this core
     int items[MenuCount], count = 0;
-    for (int i = 0; i < MenuCount; i++) if (i != Screen || screenMode()) items[count++] = i;
-    const int16_t rowH = big ? 16 : 11;
+    for (int i = 0; i < MenuCount; i++) {
+        if ((i == Screen && !screenMode()) || (i == Reset && !p_reset)) continue;
+        items[count++] = i;
+    }
     const int16_t pw = (int16_t) std::min<int>(Theme::W - 16, big ? 220 : 200);
     const int16_t titleH = big ? 26 : 14;
-    const int16_t ph = (int16_t) (titleH + count * rowH + (big ? 22 : 14));
+    const int16_t footH = big ? 22 : 14;
+    const int16_t rowH = (int16_t) std::min<int>(big ? 16 : 11, (Theme::H - titleH - footH) / count);
+    const int16_t ph = (int16_t) (titleH + count * rowH + footH);
     const int16_t px = (int16_t) ((Theme::W - pw) / 2), py = (int16_t) ((Theme::H - ph) / 2);
     int line = 0, slot = p_config->getStateSlot(), batteryLevel = -1;
     std::string status;
-    bool done = false, quit = false, redraw = true, firstDraw = true;
+    bool done = false, quit = false, redraw = true, firstDraw = true, confirm = false;
     uint16_t old = getInput()->getRawButtons();     // START + SELECT: wait for their release
     Clock repeat;
 
@@ -191,6 +196,10 @@ bool Core::gameMenu() {
         if (!pressed) continue;
         redraw = true;
         const int index = items[line];
+        // RESET GAME asks to be pressed twice: any other button cancels it
+        const bool confirmed = confirm;
+        if (confirm) status.clear();
+        confirm = false;
         if (pressed & Input::Button::UP) line = (line + count - 1) % count;
         else if (pressed & Input::Button::DOWN) line = (line + 1) % count;
         else if (pressed & (Input::Button::LEFT | Input::Button::RIGHT)) {
@@ -218,6 +227,16 @@ bool Core::gameMenu() {
                 done = true;
             } else if (index == Quit) {
                 quit = done = true;
+            } else if (index == Reset) {
+                if (confirmed) {
+                    // from power on: the state slots are not touched
+                    p_reset();
+                    printf("Core: game reset\r\n");
+                    done = true;
+                } else {
+                    status = "PRESS A AGAIN TO RESET";
+                    confirm = true;
+                }
             } else if (index == SaveState && p_save_state) {
                 status = p_save_state(getStatePath(slot)) ? "STATE SAVED" : "COULD NOT SAVE THE STATE";
             } else if (index == LoadState && p_load_state) {

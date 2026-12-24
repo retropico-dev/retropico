@@ -163,7 +163,7 @@ bool TOKIPico::loadRom(const Io::File &file) {
     printf("TOKIPico: %s '%s', %lu KB\r\n", toki_header()->name, toki_header()->title,
            (unsigned long) (file.getLength() >> 10));
     if (resumeState()) load_state(m_savePath);     // resume where the game was left (saved by close())
-    setStateHandlers(save_state, load_state);     // in-game menu
+    setMenuHandlers(save_state, load_state, toki_reset);    // in-game menu
 
     getDisplay()->clear();
 #ifdef PICO_BUILD

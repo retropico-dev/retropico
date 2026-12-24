@@ -59,7 +59,7 @@ linked at its own flash offset. Only one of them runs at a time; switching is a 
 3. **Core:** the system firmware maps the rom straight from flash (XIP, no copy in RAM: RAM is kept for
    the emulator), loads its battery save and its save state from the SD card, and resumes the game where
    it was left. **START + SELECT** opens the in-game menu (state slots, auto load state, frameskip, fps,
-   volume); QUIT GAME there writes the save state and reboots into the UI.
+   volume, reset); QUIT GAME there writes the save state and reboots into the UI.
 
 **Atari Lynx screen**: 320x204 (2x) on a 320x240 display. On a 240x240 one, 240x153 (the right proportions), or
 240x204 with SCREEN = TALL in the in-game menu (less black, but everything is a third taller).
@@ -76,7 +76,8 @@ battery fully, unplug USB and compare the voltage of the log with a multimeter's
 last session (`.sav`). The battery save is also written while playing, a few seconds after the game saved,
 so switching the console off without quitting keeps it; the save state is written when quitting. A
 "new game" (START in the UI) skips the save state once; AUTO LOAD STATE = OFF (UI settings or in-game
-menu) always skips it.
+menu) always skips it. RESET GAME (in-game menu, press it twice) restarts the running game from power on: battery
+saves and state slots are kept, but quitting then writes the new session's save state over the old one.
 
 **PAL / NTSC:** Mega Drive and Super Nintendo games say it in their header; NES and Master System games go
 by their file name (No-Intro / GoodTools region tags: `(Europe)`, `(France)`, `(Europe, Australia)`,

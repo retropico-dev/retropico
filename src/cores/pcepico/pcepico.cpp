@@ -205,7 +205,7 @@ bool PCEPico::loadRom(const Io::File &file) {
     // backup ram, then resume where the game was left (both saved by close())
     load_sram(m_sramPath);
     if (resumeState()) load_state(m_savePath);
-    setStateHandlers(save_state, load_state);     // in-game menu
+    setMenuHandlers(save_state, load_state, pce_reset);    // in-game menu
     s_save_watch.sync(pce.sram, pce.sram_size);
 
     getDisplay()->clear();

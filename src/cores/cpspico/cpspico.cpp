@@ -526,7 +526,7 @@ bool CPSPico::loadRom(const Io::File &file) {
     // EEPROM, then resume where the game was left (both saved by close())
     load_nvram(m_sramPath);
     if (resumeState()) load_state(m_savePath);
-    setStateHandlers(save_state, load_state);     // in-game menu
+    setMenuHandlers(save_state, load_state, cps_reset);    // in-game menu
     {
         uint32_t size = 0;
         const uint8_t *nv = cps_nvram(&size);

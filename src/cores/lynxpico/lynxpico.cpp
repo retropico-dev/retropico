@@ -235,7 +235,7 @@ bool LynxPico::loadRom(const Io::File &file) {
     printf("LynxPico: '%s', %lu KB\r\n", lynx.title, (unsigned long) (size >> 10));
     // resume where the game was left (saved by close())
     if (resumeState()) load_state(m_savePath);
-    setStateHandlers(save_state, load_state);     // in-game menu
+    setMenuHandlers(save_state, load_state, lynx_reset);    // in-game menu
 
     getDisplay()->clear();
 #ifdef PICO_BUILD

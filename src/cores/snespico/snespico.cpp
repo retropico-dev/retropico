@@ -364,7 +364,7 @@ bool SNESPico::loadRom(const Io::File &file) {
     // the SRAM too, so they agree)
     load_sram(m_sramPath);
     if (resumeState()) load_state(m_savePath);
-    setStateHandlers(save_state, load_state);     // in-game menu
+    setMenuHandlers(save_state, load_state, sn_reset);    // in-game menu
     s_save_watch.sync(sn.sram, sn.sram_size);
 
     getDisplay()->clear();

@@ -193,7 +193,7 @@ bool NESPico::loadRom(const Io::File &file) {
     // battery saves, then resume where the game was left (both saved by close())
     load_sram(m_sramPath);
     if (resumeState()) load_state(m_savePath);
-    setStateHandlers(save_state, load_state);     // in-game menu
+    setMenuHandlers(save_state, load_state, nes_reset);    // in-game menu
     s_save_watch.sync(nes.battery ? nes.sram : nullptr, nes.sram_size);
 
     getDisplay()->clear();
