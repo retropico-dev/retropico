@@ -56,7 +56,11 @@ static uint32_t s_audio_wait_us;
 static void on_audio(const int16_t *lr, int frames) {
 #ifdef PICO_BUILD
     const uint32_t t = time_us_32();
-    s_core->getAudio()->play(lr, frames);
+    // while the output is full: the core's housekeeping (which gives memory back), a little at a time
+    Audio *audio = s_core->getAudio();
+    int done = audio->playSome(lr, frames);
+    while (done < frames && sn_mem_idle()) done += audio->playSome(lr + done * 2, frames - done);
+    if (done < frames) audio->play(lr + done * 2, frames - done);
     s_audio_wait_us += time_us_32() - t;
 #else
     s_core->getAudio()->play(lr, frames);
