@@ -152,50 +152,14 @@ GBPico::GBPico(const Display::Settings &displaySettings) : Core(displaySettings,
     s_core = this;
     s_disp_w = displaySettings.displaySize.x;
     s_disp_h = displaySettings.displaySize.y;
-    getAudio()->setup(GB_AUDIO_RATE, GB_AUDIO_MAX_FRAMES);
+    getAudio()->setup(GB_AUDIO_RATE, 256, 2, 8);  // 64 ms
 }
 
 // ---- battery RAM (.srm: raw bytes, like other emulators) ----
 // ---- save states: streamed block by block from/to the file ----
-struct StateFile {
-    const Io::File *file;
-    uint32_t offset;
-};
+static bool save_state(const std::string &path) { return saveStateFile("GBPico", path, gb_state_save); }
 
-static int state_write(void *ctx, const void *data, uint32_t len) {
-    auto *s = static_cast<StateFile *>(ctx);
-    if (s->file->write(s->offset, len, static_cast<const char *>(data)) != (int32_t) len) return -1;
-    s->offset += len;
-    return 0;
-}
-
-static int state_read(void *ctx, void *data, uint32_t len) {
-    auto *s = static_cast<StateFile *>(ctx);
-    if (s->file->read(s->offset, len, static_cast<char *>(data)) != (int32_t) len) return -1;
-    s->offset += len;
-    return 0;
-}
-
-static void save_state(const std::string &path) {
-    const Io::File file(path, Io::File::OpenMode::Write);
-    if (!file.isOpen()) {
-        printf("GBPico: could not open %s for writing\r\n", path.c_str());
-        return;
-    }
-    StateFile s{&file, 0};
-    const int ret = gb_state_save(state_write, &s);
-    printf("GBPico: %s %s (%lu bytes)\r\n", ret ? "could not save state" : "state saved to",
-           path.c_str(), (unsigned long) s.offset);
-}
-
-static void load_state(const std::string &path) {
-    const Io::File file(path);
-    if (!file.isOpen()) return;     // no state yet
-    StateFile s{&file, 0};
-    const int ret = gb_state_load(state_read, &s);
-    printf("GBPico: %s %s\r\n", ret == 0 ? "state loaded from" : ret == -1
-           ? "ignoring state (other rom/version):" : "corrupt state, reset:", path.c_str());
-}
+static bool load_state(const std::string &path) { return loadStateFile("GBPico", path, gb_state_load) == 0; }
 
 static void load_sram(const std::string &path) {
     if (!gb.battery || !gb.sram_size) return;
@@ -205,13 +169,14 @@ static void load_sram(const std::string &path) {
     printf("GBPico: sram loaded from %s (%li bytes)\r\n", path.c_str(), (long) n);
 }
 
-static void save_sram(const std::string &path) {
-    if (!gb.battery || !gb.sram_size) return;
+static bool save_sram(const std::string &path) {
+    if (!gb.battery || !gb.sram_size) return true;
     if (!writeSaveFile(path, gb.sram, gb.sram_size)) {
         printf("GBPico: could not save sram to %s\r\n", path.c_str());
-        return;
+        return false;
     }
     printf("GBPico: sram saved to %s\r\n", path.c_str());
+    return true;
 }
 
 bool GBPico::loadRom(const Io::File &file) {
@@ -300,7 +265,7 @@ bool in_ram(GBPico::loop)() {
 
     // paces the emulation on the audio output (blocks while the output buffers are full)
     // battery save: written a few seconds after the game changed it (not only when quitting)
-    if (s_save_watch.poll(gb.battery ? gb.sram : nullptr, gb.sram_size)) save_sram(m_sramPath);
+    if (s_save_watch.poll(gb.battery ? gb.sram : nullptr, gb.sram_size)) s_save_watch.done(save_sram(m_sramPath));
 
     if (s_audio_frames) {
 #ifdef PICO_BUILD

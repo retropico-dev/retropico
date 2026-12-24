@@ -84,6 +84,7 @@ static void save_backup(const std::string &path) {
 // while the game runs: the changed blocks only, one per frame
 static void save_step() {
     if (!s_save_writer.step()) return;
+    s_save_watch.done(s_save_writer.ok());
     if (s_save_writer.ok()) printf("NeoPico: backup RAM saved (%lu KB changed)\r\n", (unsigned long) s_save_writer.written() / 1024);
     else printf("NeoPico: could not save the backup RAM\r\n");
 }
@@ -589,45 +590,12 @@ NeoPico::NeoPico(const Display::Settings &displaySettings) : Core(displaySetting
 }
 
 // ---- save states: streamed block by block from/to the file ----
-struct StateFile {
-    const Io::File *file;
-    uint32_t offset;
-};
+static bool save_state(const std::string &path) { return saveStateFile("NeoPico", path, neo_state_save); }
 
-static int state_write(void *ctx, const void *data, uint32_t len) {
-    auto *s = static_cast<StateFile *>(ctx);
-    if (s->file->write(s->offset, len, static_cast<const char *>(data)) != (int32_t) len) return -1;
-    s->offset += len;
-    return 0;
-}
-
-static int state_read(void *ctx, void *data, uint32_t len) {
-    auto *s = static_cast<StateFile *>(ctx);
-    if (s->file->read(s->offset, len, static_cast<char *>(data)) != (int32_t) len) return -1;
-    s->offset += len;
-    return 0;
-}
-
-static void save_state(const std::string &path) {
-    const Io::File file(path, Io::File::OpenMode::Write);
-    if (!file.isOpen()) {
-        printf("NeoPico: could not open %s for writing\r\n", path.c_str());
-        return;
-    }
-    StateFile s{&file, 0};
-    const int ret = neo_state_save(state_write, &s);
-    printf("NeoPico: %s %s (%lu bytes)\r\n", ret ? "could not save state" : "state saved to",
-           path.c_str(), (unsigned long) s.offset);
-}
-
-static void load_state(const std::string &path) {
-    const Io::File file(path);
-    if (!file.isOpen()) return;
-    StateFile s{&file, 0};
-    const int ret = neo_state_load(state_read, &s);
-    printf("NeoPico: %s %s\r\n", ret == 0 ? "state loaded from" : "ignoring state (other game/version):",
-           path.c_str());
-    if (ret) neo_reset();
+static bool load_state(const std::string &path) {
+    const int ret = loadStateFile("NeoPico", path, neo_state_load);
+    if (ret < 0) neo_reset();
+    return ret == 0;
 }
 
 bool NeoPico::loadRom(const Io::File &file) {

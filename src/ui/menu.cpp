@@ -10,7 +10,7 @@
 using namespace p2d;
 using namespace retropico;
 
-// one line per system, in alphabetical order (no SUPER NES and ARCADE on the RP2040), then SETTINGS
+// one line per system, in alphabetical order (no ARCADE on the RP2040), then SETTINGS
 static const struct {
     Core::Type core;
     const char *icon;
@@ -27,9 +27,7 @@ static const struct {
     {Core::Ngp, "res:/romfs/ngp.bmp", "NEOGEO POCKET"},
     {Core::Nes, "res:/romfs/nes.bmp", "NES"},
     {Core::Pce, "res:/romfs/pce.bmp", "PC ENGINE"},
-#if RETROPICO_HAS_SNES
     {Core::Snes, "res:/romfs/snes.bmp", "SUPER NES"},
-#endif
 };
 static constexpr int s_count = sizeof(s_lines) / sizeof(s_lines[0]);
 

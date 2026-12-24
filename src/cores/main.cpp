@@ -53,7 +53,8 @@ int main() {
     Io::File file{path};
 
     if (!core->loadRom(file)) {
-        core->getOverlay()->getInfoBox()->show("OOPS: ROM COULD NOT BE LOADED...", 1000 * 5, core);
+        const std::string &error = core->getError();
+        core->getOverlay()->getInfoBox()->show(error.empty() ? "OOPS: ROM COULD NOT BE LOADED..." : error, 1000 * 5, core);
         // reboot to ui
         core->reboot(FLASH_MAGIC_UI);
         return 1;

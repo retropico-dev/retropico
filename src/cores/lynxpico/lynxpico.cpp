@@ -9,6 +9,7 @@
 
 #include "platform.h"
 #include "lynxpico.h"
+#include "retropico_save.h"
 #include "retropico_osd.h"
 
 extern "C" {
@@ -177,7 +178,7 @@ LynxPico::LynxPico(const Display::Settings &displaySettings) : Core(displaySetti
     s_disp_w = displaySettings.displaySize.x;
     s_disp_h = displaySettings.displaySize.y;
     set_screen(p_config->getLynxTall());
-    getAudio()->setup(LYNX_AUDIO_RATE, LYNX_AUDIO_MAX_FRAMES);
+    getAudio()->setup(LYNX_AUDIO_RATE, 256, 2, 10);  // 80 ms
 }
 
 // in-game menu (core 1 is stopped): only the 240 px wide screens have a choice
@@ -193,45 +194,9 @@ void LynxPico::nextScreenMode() {
 
 // ---- battery RAM (.srm: raw bytes, like other emulators) ----
 // ---- save states: streamed block by block from/to the file ----
-struct StateFile {
-    const Io::File *file;
-    uint32_t offset;
-};
+static bool save_state(const std::string &path) { return saveStateFile("LynxPico", path, lynx_state_save); }
 
-static int state_write(void *ctx, const void *data, uint32_t len) {
-    auto *s = static_cast<StateFile *>(ctx);
-    if (s->file->write(s->offset, len, static_cast<const char *>(data)) != (int32_t) len) return -1;
-    s->offset += len;
-    return 0;
-}
-
-static int state_read(void *ctx, void *data, uint32_t len) {
-    auto *s = static_cast<StateFile *>(ctx);
-    if (s->file->read(s->offset, len, static_cast<char *>(data)) != (int32_t) len) return -1;
-    s->offset += len;
-    return 0;
-}
-
-static void save_state(const std::string &path) {
-    const Io::File file(path, Io::File::OpenMode::Write);
-    if (!file.isOpen()) {
-        printf("LynxPico: could not open %s for writing\r\n", path.c_str());
-        return;
-    }
-    StateFile s{&file, 0};
-    const int ret = lynx_state_save(state_write, &s);
-    printf("LynxPico: %s %s (%lu bytes)\r\n", ret ? "could not save state" : "state saved to",
-           path.c_str(), (unsigned long) s.offset);
-}
-
-static void load_state(const std::string &path) {
-    const Io::File file(path);
-    if (!file.isOpen()) return;     // no state yet
-    StateFile s{&file, 0};
-    const int ret = lynx_state_load(state_read, &s);
-    printf("LynxPico: %s %s\r\n", ret == 0 ? "state loaded from" : ret == -1
-           ? "ignoring state (other rom/version):" : "corrupt state, reset:", path.c_str());
-}
+static bool load_state(const std::string &path) { return loadStateFile("LynxPico", path, lynx_state_load) == 0; }
 
 // the boot ROM (512 bytes, not distributable) comes from the SD card
 #define LYNX_BIOS_SD "sd:/bios/lynxboot.img"

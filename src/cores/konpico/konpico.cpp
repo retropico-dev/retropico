@@ -279,45 +279,12 @@ KonPico::KonPico(const Display::Settings &displaySettings) : Core(displaySetting
 }
 
 // ---- save states: streamed block by block from/to the file ----
-struct StateFile {
-    const Io::File *file;
-    uint32_t offset;
-};
+static bool save_state(const std::string &path) { return saveStateFile("KonPico", path, kon_state_save); }
 
-static int state_write(void *ctx, const void *data, uint32_t len) {
-    auto *s = static_cast<StateFile *>(ctx);
-    if (s->file->write(s->offset, len, static_cast<const char *>(data)) != (int32_t) len) return -1;
-    s->offset += len;
-    return 0;
-}
-
-static int state_read(void *ctx, void *data, uint32_t len) {
-    auto *s = static_cast<StateFile *>(ctx);
-    if (s->file->read(s->offset, len, static_cast<char *>(data)) != (int32_t) len) return -1;
-    s->offset += len;
-    return 0;
-}
-
-static void save_state(const std::string &path) {
-    const Io::File file(path, Io::File::OpenMode::Write);
-    if (!file.isOpen()) {
-        printf("KonPico: could not open %s for writing\r\n", path.c_str());
-        return;
-    }
-    StateFile s{&file, 0};
-    const int ret = kon_state_save(state_write, &s);
-    printf("KonPico: %s %s (%lu bytes)\r\n", ret ? "could not save state" : "state saved to",
-           path.c_str(), (unsigned long) s.offset);
-}
-
-static void load_state(const std::string &path) {
-    const Io::File file(path);
-    if (!file.isOpen()) return;     // no state yet
-    StateFile s{&file, 0};
-    const int ret = kon_state_load(state_read, &s);
-    printf("KonPico: %s %s\r\n", ret == 0 ? "state loaded from" : "ignoring state (other game/version):",
-           path.c_str());
-    if (ret) kon_reset();
+static bool load_state(const std::string &path) {
+    const int ret = loadStateFile("KonPico", path, kon_state_load);
+    if (ret < 0) kon_reset();
+    return ret == 0;
 }
 
 // ---- EEPROM / NVRAM (.srm: raw bytes) ----
@@ -331,15 +298,16 @@ static void load_nvram(const std::string &path) {
     printf("KonPico: nvram loaded from %s (%li bytes)\r\n", path.c_str(), (long) n);
 }
 
-static void save_nvram(const std::string &path) {
+static bool save_nvram(const std::string &path) {
     uint32_t size = 0;
     const uint8_t *nv = kon_nvram(&size);
-    if (!nv || !size) return;
+    if (!nv || !size) return true;
     if (!writeSaveFile(path, nv, size)) {
         printf("KonPico: could not save nvram to %s\r\n", path.c_str());
-        return;
+        return false;
     }
     printf("KonPico: nvram saved to %s\r\n", path.c_str());
+    return true;
 }
 
 bool KonPico::loadRom(const Io::File &file) {
@@ -477,7 +445,7 @@ bool in_ram(KonPico::loop)() {
     {
         uint32_t size = 0;
         const uint8_t *nv = kon_nvram(&size);
-        if (s_save_watch.poll(nv, size)) save_nvram(m_sramPath);
+        if (s_save_watch.poll(nv, size)) s_save_watch.done(save_nvram(m_sramPath));
     }
 
     if (s_audio_frames) getAudio()->play(s_audio, s_audio_frames);

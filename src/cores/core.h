@@ -14,10 +14,8 @@ namespace retropico {
     class Core : public P2DPlatform {
     public:
 #if defined(PICO_RP2040) && PICO_RP2040
-#define RETROPICO_HAS_SNES 0
 #define RETROPICO_HAS_ARCADE 0
 #else
-#define RETROPICO_HAS_SNES 1
 #define RETROPICO_HAS_ARCADE 1
 #endif
         enum Type {
@@ -26,7 +24,7 @@ namespace retropico {
             Sms = 2,
             Gg = 3,
             Genesis = 4,
-            Snes = 5,           // RP2350 / Linux only
+            Snes = 5,
             Pce = 6,
             Ngp = 7,
             Lynx = 8,
@@ -35,7 +33,6 @@ namespace retropico {
 
         // the core is built for this chip
         static bool isAvailable(int core) {
-            if (core == Snes) return RETROPICO_HAS_SNES;
             if (core == Arcade) return RETROPICO_HAS_ARCADE;
             return true;
         }
@@ -48,6 +45,9 @@ namespace retropico {
         }
 
         virtual bool loadRom(const p2d::Io::File &file) { return false; }
+
+        // why loadRom() failed, empty: nothing special to tell
+        const std::string &getError() const { return m_error; }
 
         virtual std::string getSramPath() { return m_sramPath; };
 
@@ -64,7 +64,7 @@ namespace retropico {
         [[nodiscard]] bool frameskip() const { return m_frameskip; }
 
         // the core's save state functions, for the in-game menu (state slots)
-        typedef void (*StateFunc)(const std::string &path);
+        typedef bool (*StateFunc)(const std::string &path);
 
         void setStateHandlers(StateFunc save, StateFunc load) {
             p_save_state = save;
@@ -140,6 +140,7 @@ namespace retropico {
         std::string m_romName;
         std::string m_sramPath;
         std::string m_savePath;
+        std::string m_error;
         bool m_resume = true;
         bool m_frameskip = true;
         StateFunc p_save_state = nullptr;

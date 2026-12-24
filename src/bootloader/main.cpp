@@ -100,9 +100,9 @@ static uint32_t coreImage() {
         void *const *bank;
     } banks[] = {
         {"NES", &__NES_START}, {"GB", &__GB_START}, {"SMS", &__SMS_START},
-        {"MD", &__MD_START}, {"PCE", &__PCE_START}, {"NGP", &__NGP_START}, {"LYNX", &__LYNX_START},
+        {"MD", &__MD_START}, {"SNES", &__SNES_START}, {"PCE", &__PCE_START}, {"NGP", &__NGP_START}, {"LYNX", &__LYNX_START},
 #if !PICO_RP2040
-        {"SNES", &__SNES_START}, {"ARCADE", &__ARCADE_START},
+        {"ARCADE", &__ARCADE_START},
 #endif
     };
     const std::string core = Boot::getCore();

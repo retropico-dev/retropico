@@ -112,20 +112,19 @@ void Theme::gradientLine(int16_t x, int16_t y, int16_t w, uint16_t a, uint16_t b
 }
 
 int Theme::batteryLevel() {
-    // a LiPo cell under a light load: the voltage falls slowly around 3.7 - 3.8 V, then quickly
-    static constexpr float levels[6] = {3.50f, 3.62f, 3.70f, 3.79f, 3.90f, 4.03f};
+    static constexpr int levels[6] = {5, 20, 37, 54, 71, 88};       // percent, to light each square
     static int level = -1;
     const auto battery = Platform::instance()->getBattery();
     if (!battery || !battery->isAvailable()) return -1;
-    const float v = battery->getVoltage();
-    const auto count = [v](float margin) {
+    const int pct = battery->getPercent();
+    const auto count = [pct](int margin) {
         int n = 0;
-        while (n < 6 && v >= levels[n] + margin) n++;
+        while (n < 6 && pct >= levels[n] + margin) n++;
         return n;
     };
     // a small margin around each step, or the last square would come and go
     if (level < 0) level = count(0);
-    else level = std::max(count(0.02f), std::min(level, count(-0.02f)));
+    else level = std::max(count(2), std::min(level, count(-2)));
     return level;
 }
 

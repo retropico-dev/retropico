@@ -9,6 +9,7 @@
 
 #include "platform.h"
 #include "ngppico.h"
+#include "retropico_save.h"
 #include "retropico_osd.h"
 
 extern "C" {
@@ -150,51 +151,15 @@ NGPPico::NGPPico(const Display::Settings &displaySettings) : Core(displaySetting
     s_core = this;
     s_disp_w = displaySettings.displaySize.x;
     s_disp_h = displaySettings.displaySize.y;
-    getAudio()->setup(NGP_AUDIO_RATE, NGP_AUDIO_MAX_FRAMES);
+    getAudio()->setup(NGP_AUDIO_RATE, 256, 2, 8);  // 64 ms
     getAudio()->setGain(5.0f);     // about the same loudness as the other cores
 }
 
 // ---- battery RAM (.srm: raw bytes, like other emulators) ----
 // ---- save states: streamed block by block from/to the file ----
-struct StateFile {
-    const Io::File *file;
-    uint32_t offset;
-};
+static bool save_state(const std::string &path) { return saveStateFile("NGPPico", path, ngp_state_save); }
 
-static int state_write(void *ctx, const void *data, uint32_t len) {
-    auto *s = static_cast<StateFile *>(ctx);
-    if (s->file->write(s->offset, len, static_cast<const char *>(data)) != (int32_t) len) return -1;
-    s->offset += len;
-    return 0;
-}
-
-static int state_read(void *ctx, void *data, uint32_t len) {
-    auto *s = static_cast<StateFile *>(ctx);
-    if (s->file->read(s->offset, len, static_cast<char *>(data)) != (int32_t) len) return -1;
-    s->offset += len;
-    return 0;
-}
-
-static void save_state(const std::string &path) {
-    const Io::File file(path, Io::File::OpenMode::Write);
-    if (!file.isOpen()) {
-        printf("NGPPico: could not open %s for writing\r\n", path.c_str());
-        return;
-    }
-    StateFile s{&file, 0};
-    const int ret = ngp_state_save(state_write, &s);
-    printf("NGPPico: %s %s (%lu bytes)\r\n", ret ? "could not save state" : "state saved to",
-           path.c_str(), (unsigned long) s.offset);
-}
-
-static void load_state(const std::string &path) {
-    const Io::File file(path);
-    if (!file.isOpen()) return;     // no state yet
-    StateFile s{&file, 0};
-    const int ret = ngp_state_load(state_read, &s);
-    printf("NGPPico: %s %s\r\n", ret == 0 ? "state loaded from" : ret == -1
-           ? "ignoring state (other rom/version):" : "corrupt state, reset:", path.c_str());
-}
+static bool load_state(const std::string &path) { return loadStateFile("NGPPico", path, ngp_state_load) == 0; }
 
 // game saves: the cartridge flash pages the game rewrote, each stored as its offset + 8 KB
 static void load_sram(const std::string &path) {

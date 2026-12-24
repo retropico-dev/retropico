@@ -139,7 +139,7 @@ static const char *help(int item) {
         case 4: return "Find the fastest CPU clock";
         case 5: return "Find the fastest LCD clock, by eye";
         case 6: return "USB bootloader, to flash a new uf2";
-        default: return "Erase the game and the settings in flash";
+        default: return "Erase the game copied to the flash";
     }
 }
 

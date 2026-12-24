@@ -44,20 +44,78 @@ bool SaveWatch::poll(const void *data, const uint32_t size) {
         m_last = h;
         return false;
     }
+    if (h != m_failed) m_tries = 0;
     m_saved = h;
     return true;
+}
+
+void SaveWatch::done(const bool ok) {
+    if (ok) {
+        m_tries = 0;
+        return;
+    }
+    m_failed = m_saved;
+    if (++m_tries < 3) m_saved = ~m_saved;      // not saved: asked again at the next check
 }
 
 bool retropico::writeSaveFile(const std::string &path, const void *data, const uint32_t size) {
     {
         // same size: rewrite in place
-        const Io::File file(path, Io::File::OpenMode::Read | Io::File::OpenMode::Write);
+        Io::File file(path, Io::File::OpenMode::Read | Io::File::OpenMode::Write);
         if (file.isOpen() && file.getLength() == size) {
-            return file.write(0, size, static_cast<const char *>(data)) == static_cast<int32_t>(size);
+            const bool ok = file.write(0, size, static_cast<const char *>(data)) == static_cast<int32_t>(size);
+            return file.close() && ok;
         }
     }
-    const Io::File file(path, Io::File::OpenMode::Write);
-    return file.isOpen() && file.write(0, size, static_cast<const char *>(data)) == static_cast<int32_t>(size);
+    Io::File file(path, Io::File::OpenMode::Write);
+    const bool ok = file.isOpen() && file.write(0, size, static_cast<const char *>(data)) == static_cast<int32_t>(size);
+    return file.close() && ok;
+}
+
+namespace {
+    struct StateFile {
+        Io::File file;
+        uint32_t offset;
+    };
+}
+
+static int stateWrite(void *ctx, const void *data, const uint32_t len) {
+    auto *s = static_cast<StateFile *>(ctx);
+    if (s->file.write(s->offset, len, static_cast<const char *>(data)) != static_cast<int32_t>(len)) return -1;
+    s->offset += len;
+    return 0;
+}
+
+static int stateRead(void *ctx, void *data, const uint32_t len) {
+    auto *s = static_cast<StateFile *>(ctx);
+    if (s->file.read(s->offset, len, static_cast<char *>(data)) != static_cast<int32_t>(len)) return -1;
+    s->offset += len;
+    return 0;
+}
+
+bool retropico::saveStateFile(const char *core, const std::string &path, int (*save)(StateWrite, void *)) {
+    const std::string tmp = path + ".tmp";
+    StateFile s{Io::File(tmp, Io::File::OpenMode::Write), 0};
+    bool ok = s.file.isOpen() && save(stateWrite, &s) == 0;
+    ok = s.file.close() && ok;
+    if (ok) {
+        if (Io::fileExists(path)) Io::remove(path);
+        ok = Io::rename(tmp, path);
+    } else {
+        Io::remove(tmp);
+    }
+    printf("%s: %s %s (%lu bytes)\r\n", core, ok ? "state saved to" : "could not save state", path.c_str(),
+           (unsigned long) s.offset);
+    return ok;
+}
+
+int retropico::loadStateFile(const char *core, const std::string &path, int (*load)(StateRead, void *)) {
+    StateFile s{Io::File(path), 0};
+    if (!s.file.isOpen()) return 1;     // no state yet
+    const int ret = load(stateRead, &s);
+    printf("%s: %s %s\r\n", core, ret == 0 ? "state loaded from" : ret == -1
+           ? "ignoring state (other rom/version):" : "corrupt state, reset:", path.c_str());
+    return ret;
 }
 
 void SaveWriter::sync(const void *data, const uint32_t size) {
@@ -113,6 +171,11 @@ bool SaveWriter::step() {
         return false;
     }
     if (m_block < m_hash.size()) return false;
+    if (!m_file->close()) {
+        // unknown which blocks reached the card: write them all next time
+        for (uint32_t b = 0; b < m_hash.size(); b++) m_hash[b] = ~fnv(m_data + b * BLOCK, std::min(BLOCK, m_size - b * BLOCK));
+        m_ok = false;
+    }
     stop();
     return true;
 }

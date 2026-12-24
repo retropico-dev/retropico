@@ -172,8 +172,9 @@ static uint32_t flashLength(const std::string &sdPath) {
     return size;
 }
 
-// same size and same first / last 4 KB: the rom in flash is the one on the sd card. The flash copy
-// is memory mapped (the copy is contiguous), so only the sd card side is read.
+// same size and same 4 KB at 64 places from the first to the last ones (all of a rom up to 256 KB): the rom in flash is the one on the
+// sd card (and not an older version of it, or a copy that was interrupted). The flash copy is memory mapped
+// (the copy is contiguous), so only the sd card side is read.
 static bool isSameFile(const std::string &sdPath, const std::string &flashPath) {
     const Io::File src(sdPath);
     const Io::File dst(flashPath);
@@ -181,8 +182,9 @@ static bool isSameFile(const std::string &sdPath, const std::string &flashPath) 
     if (!src.isOpen() || !dst.isOpen() || !dst.getPtr() || size == 0 || dst.getLength() != size) return false;
     static char buf[4096];
     const uint32_t chunk = size < sizeof(buf) ? size : sizeof(buf);
-    const uint32_t offsets[2] = {0, size - chunk};
-    for (const uint32_t offset: offsets) {
+    const uint32_t n = std::min<uint32_t>(64, (size + chunk - 1) / chunk);
+    for (uint32_t i = 0; i < n; i++) {
+        const auto offset = n > 1 ? (uint32_t) ((uint64_t) (size - chunk) * i / (n - 1)) : 0;
         if (src.read(offset, chunk, buf) != (int32_t) chunk) return false;
         if (memcmp(buf, dst.getPtr() + offset, chunk) != 0) return false;
     }
@@ -262,6 +264,15 @@ void Filer::launch(int index, bool newGame) {
         if (list.size() == 1 && list[0].name == romName)
             inFlash = zipped ? zipSameAsFile(zip, flashPath) : isSameFile(path, flashPath);
 
+        // nothing is touched in the flash for a game that can't be read, or never fits
+        const uint32_t size = zipped ? zip.size : flashLength(path);
+        if (!inFlash && (size == 0 || size >= io_flash_get_size())) {
+            printf("Filer: %s: %lu bytes, not loaded\r\n", path.c_str(), (unsigned long) size);
+            Ui::getInstance()->showMessage(size ? "This game is too big for the flash"
+                                                : "Loading failed: check the SD card", 4000);
+            return;
+        }
+
         // remove old rom
         for (auto &f: list) {
             if (inFlash) break;
@@ -287,25 +298,30 @@ void Filer::launch(int index, bool newGame) {
             return zipped ? zipExtract(path, zip, flashPath, onProgress)
                           : Io::copy(path, flashPath, onProgress, m_core == Core::Type::Arcade ? flashLength(path) : 0);
         };
+        // the space for the whole file is reserved first: a copy that failed with it stopped on the sd card (or
+        // a damaged zip), nothing to change in the flash for that
+        const auto noRoom = [&] { return Io::File(flashPath).getLength() != size; };
         auto success = inFlash || copyRom();
 
         // No contiguous room: the biggest games take nearly all of "flash:", any other file in its middle is in
         // the way. Nothing there is precious: the Neo Geo Pocket core copies its BIOS from the sd card again, and
         // config.bin was the settings file of older versions.
-        if (!success) {
+        bool full = false;
+        if (!success && noRoom()) {
             printf("Filer: could not copy rom to flash, removing the other files...\r\n");
             for (const char *file: {"flash:/bios/ngp.bin", "flash:/bios", "flash:/config.bin"}) Io::remove(file);
             Io::remove(flashPath);
             lastProgress = -1;
             success = copyRom();
-        }
-        // a corrupt file system
-        if (!success) {
-            printf("Filer: could not copy rom to flash, formating flash device...\r\n");
-            Io::format(Io::Device::Flash);
-            Io::create("flash:/rom/");
-            lastProgress = -1;
-            success = copyRom();
+            // a corrupt file system
+            if (!success && noRoom()) {
+                printf("Filer: could not copy rom to flash, formating flash device...\r\n");
+                Io::format(Io::Device::Flash);
+                Io::create("flash:/rom/");
+                lastProgress = -1;
+                success = copyRom();
+                full = !success && noRoom();
+            }
         }
 
         if (success) {
@@ -326,7 +342,10 @@ void Filer::launch(int index, bool newGame) {
         }
 
         printf("Filer: failed to load rom (%s)\r\n", path.c_str());
-        Ui::getInstance()->showMessage("Loading failed: check the SD card", 4000);
+        Io::remove(flashPath);      // never an incomplete rom
+        Ui::getInstance()->showMessage(full ? "This game is too big for the flash"
+                                       : zipped ? "Loading failed: damaged zip file?"
+                                       : "Loading failed: check the SD card", 4000);
 }
 
 void Filer::onDraw(const Utility::Vec4i &bounds) {

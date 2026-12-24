@@ -1,6 +1,8 @@
 //
-// snespico (Super Nintendo) core for retropico (RP2350 and Linux only)
+// snespico (Super Nintendo) core for retropico
 //
+// RP2040: the core's small build (SN_SMALL): no Super FX nor S-DD1, and games that fill the console's
+// 128 KB of work RAM don't fit (the core pages it, in the memory left here).
 // Pico: core 0 runs the emulation (65816, SPC700, DSP); at each visible line the PPU registers
 // are snapshotted and the line posted to core 1, which draws it and streams it straight to the
 // LCD (direct draw, no frame buffer). 256 pixel lines are cropped to their centre on narrower
@@ -15,7 +17,9 @@
 
 extern "C" {
 #include "snes.h"
+#ifndef SN_SMALL
 #include "gsu.h"
+#endif
 #include "ppu.h"
 }
 
@@ -30,6 +34,8 @@ static int32_t lag_us;
 #include "pico/multicore.h"
 #include "hardware/sync.h"
 #include "st7789.h"
+#include <malloc.h>
+#include <unistd.h>
 #endif
 
 using namespace retropico;
@@ -42,6 +48,21 @@ static SNESPico *s_core;
 static SaveWatch s_save_watch;
 static int s_disp_w, s_disp_h, s_line_w, s_crop;
 
+#ifdef SN_SMALL
+// no buffer for the frame's sound: straight to the audio output, which paces the emulation (it waits
+// there while the output is full)
+static uint32_t s_audio_wait_us;
+
+static void on_audio(const int16_t *lr, int frames) {
+#ifdef PICO_BUILD
+    const uint32_t t = time_us_32();
+    s_core->getAudio()->play(lr, frames);
+    s_audio_wait_us += time_us_32() - t;
+#else
+    s_core->getAudio()->play(lr, frames);
+#endif
+}
+#else
 static int16_t s_audio[SNES_AUDIO_MAX_FRAMES * 2];
 static int s_audio_frames;
 
@@ -51,14 +72,16 @@ static void in_ram(on_audio)(const int16_t *lr, int frames) {
     memcpy(&s_audio[s_audio_frames * 2], lr, (size_t) frames * 4);
     s_audio_frames += frames;
 }
+#endif
 
 #ifdef PICO_BUILD
 // two-core line pipeline (snespico core/ppu.c): core 0 queues lines and draws queued ones while it
 // would otherwise wait; core 1 draws them too and sends finished lines to the display in order
 static volatile bool s_core1_run;
+#ifndef SN_SMALL
 static uint16_t __attribute__((aligned(4))) s_lines[2][SN_W];
 static int s_buf;
-
+#endif
 
 // core 1: one drawn line
 static void in_ram(on_line)(int y, const uint16_t *px) {
@@ -68,16 +91,22 @@ static void in_ram(on_line)(int y, const uint16_t *px) {
         display->setDisplayBounds((int16_t) ((s_disp_w - s_line_w) / 2), (int16_t) ((s_disp_h - SN_H) / 2),
                                   (int16_t) s_line_w, SN_H);
     }
+#ifdef SN_SMALL
+    // the core draws in two buffers in turn: sent from there
+    auto *dst = const_cast<uint16_t *>(px) + s_crop;
+#else
     uint16_t *dst = s_lines[s_buf];
     s_buf ^= 1;
     // the other buffer may still be on the wire; word copy (memcpy lives in flash)
     const auto *src = reinterpret_cast<const uint32_t *>(px + s_crop);
     auto *d = reinterpret_cast<uint32_t *>(dst);
     for (int i = 0; i < s_line_w / 2; i++) d[i] = src[i];
+#endif
     Osd::line(dst, y, s_line_w);
     display->put(dst, (uint32_t) s_line_w);
 }
 
+#ifndef SN_SMALL
 // Super FX: core 1 runs GSU slices between lines and while a line waits for the LCD DMA (the
 // spin lock keeps it to one core, should core 0 push a line)
 static spin_lock_t *s_gsu_lock;
@@ -104,7 +133,6 @@ static int in_ram(gsu_slice)() { return gsu_slice_n(512); }
 // core 1, while a line waits for the LCD DMA
 static void in_ram(lcd_idle)() { gsu_slice_n(256); }
 
-static void in_ram(pipe_wake)() { __sev(); }
 
 // The CPU looks at the Super FX (or a line ends with its IRQ enabled) and core 1 hasn't brought it to
 // the CPU's time yet: wait for it. Without this the game sees a slower chip than the real one, misses
@@ -142,13 +170,43 @@ static void in_ram(gsu_catch_up)() {
     s_gsu_wait_us += w;
     s_frame_wait_us += w;
 }
+#endif
 
+static void in_ram(pipe_wake)() { __sev(); }
+
+#ifdef SN_SMALL
+static void in_ram(pipe_wait)() { __wfe(); }
+#else
 static void in_ram(pipe_wait)() {
     const uint32_t t = time_us_32();
     __wfe();
     s_wait_us += time_us_32() - t;
 }
+#endif
 
+#ifdef SN_SMALL
+static void in_ram(core1_main)() {
+    while (s_core1_run) if (!ppu_pipe_step()) __wfe();
+    s_core->getDisplay()->flush();
+    s_core1_run = true;     // acknowledge the stop
+    while (true) __wfe();
+}
+
+// the memory left goes to the core's pages of work RAM and sound RAM, but for what the rest of the
+// program needs while a game runs (files, menu)
+#define SNES_HEAP_RESERVE (9 * 1024)
+extern "C" char __StackLimit;       // the end of the heap
+
+static void *alloc_pages(int *pages) {
+    const int left = (int) (&__StackLimit - (char *) sbrk(0)) + (int) mallinfo().keepcost;
+    int n = (left - SNES_HEAP_RESERVE) / 256;
+    if (n > 480 + 256) n = 480 + 256;       // all of it
+    printf("SNESPico: %i pages of 256 bytes for the console's memory (%i KB)\r\n", n < 0 ? 0 : n, n / 4);
+    if (n < 64) return nullptr;
+    *pages = n;
+    return malloc((size_t) n * 256);
+}
+#else
 // core 1's cycle counter (DWT): the renderer's stage breakdown in the Super FX stats
 [[maybe_unused]] static uint32_t in_ram(core1_cycles)() { return *(volatile uint32_t *) 0xE0001004; }
 static volatile uint32_t s_line_us;     // core 1: drawing and sending lines
@@ -178,6 +236,7 @@ static void in_ram(core1_main)() {
     s_core1_run = true;     // acknowledge the stop
     while (true) __wfe();
 }
+#endif
 
 static void core1_stop() {
     if (!s_core1_run) return;
@@ -218,55 +277,21 @@ SNESPico::SNESPico(const Display::Settings &displaySettings) : Core(displaySetti
     s_disp_h = displaySettings.displaySize.y;
     s_line_w = SN_W < s_disp_w ? SN_W : s_disp_w;
     s_crop = (SN_W - s_line_w) / 2;
-    // 6 output buffers of 384 frames (9 KB). play() splits each emulated frame's ~534 frames into a
-    // full buffer and a partial one, so 4 buffers held only ~2 frames (33 ms): too little margin once
-    // a busy game (Yoshi's Island) runs both cores near full. Still leaves room for a Super FX
-    // cartridge's 32 KB of RAM (~25 KB of heap free with it).
-    getAudio()->setup(SNES_AUDIO_RATE, 384, 2, 6);
+#ifdef SN_SMALL
+    getAudio()->setup(SNES_AUDIO_RATE, 256, 2, 6);  // 6 KB, 48 ms
+#else
+    // 56 ms (7 KB): margin once a busy game (Yoshi's Island) runs both cores near full, and still leaves
+    // room for a Super FX cartridge's 32 KB of RAM
+    getAudio()->setup(SNES_AUDIO_RATE, 256, 2, 7);
+#endif
     getAudio()->setGain(1.5f);     // about the same loudness as the other cores
 }
 
 // ---- battery SRAM (.srm: raw bytes, like other emulators) ----
 // ---- save states: streamed block by block from/to the file (no ~270 KB buffer) ----
-struct StateFile {
-    const Io::File *file;
-    uint32_t offset;
-};
+static bool save_state(const std::string &path) { return saveStateFile("SNESPico", path, sn_state_save); }
 
-static int state_write(void *ctx, const void *data, uint32_t len) {
-    auto *s = static_cast<StateFile *>(ctx);
-    if (s->file->write(s->offset, len, static_cast<const char *>(data)) != (int32_t) len) return -1;
-    s->offset += len;
-    return 0;
-}
-
-static int state_read(void *ctx, void *data, uint32_t len) {
-    auto *s = static_cast<StateFile *>(ctx);
-    if (s->file->read(s->offset, len, static_cast<char *>(data)) != (int32_t) len) return -1;
-    s->offset += len;
-    return 0;
-}
-
-static void save_state(const std::string &path) {
-    const Io::File file(path, Io::File::OpenMode::Write);
-    if (!file.isOpen()) {
-        printf("SNESPico: could not open %s for writing\r\n", path.c_str());
-        return;
-    }
-    StateFile s{&file, 0};
-    const int ret = sn_state_save(state_write, &s);
-    printf("SNESPico: %s %s (%lu bytes)\r\n", ret ? "could not save state" : "state saved to",
-           path.c_str(), (unsigned long) s.offset);
-}
-
-static void load_state(const std::string &path) {
-    const Io::File file(path);
-    if (!file.isOpen()) return;     // no state yet
-    StateFile s{&file, 0};
-    const int ret = sn_state_load(state_read, &s);
-    printf("SNESPico: %s %s\r\n", ret == 0 ? "state loaded from" : ret == -1
-           ? "ignoring state (other rom/version):" : "corrupt state, reset:", path.c_str());
-}
+static bool load_state(const std::string &path) { return loadStateFile("SNESPico", path, sn_state_load) == 0; }
 
 static void load_sram(const std::string &path) {
     if (!sn.sram_size) return;
@@ -276,13 +301,14 @@ static void load_sram(const std::string &path) {
     printf("SNESPico: sram loaded from %s (%li bytes)\r\n", path.c_str(), (long) n);
 }
 
-static void save_sram(const std::string &path) {
-    if (!sn.sram_size) return;
+static bool save_sram(const std::string &path) {
+    if (!sn.sram_size) return true;
     if (!writeSaveFile(path, sn.sram, sn.sram_size)) {
         printf("SNESPico: could not save sram to %s\r\n", path.c_str());
-        return;
+        return false;
     }
     printf("SNESPico: sram saved to %s\r\n", path.c_str());
+    return true;
 }
 
 bool SNESPico::loadRom(const Io::File &file) {
@@ -297,7 +323,10 @@ bool SNESPico::loadRom(const Io::File &file) {
     ppu_pipe_start(pipe_wake, pipe_wait);
 #endif
     const auto rom = reinterpret_cast<const uint8_t *>(file.getPtr());
-#ifdef PICO_BUILD
+#if defined(PICO_BUILD) && defined(SN_SMALL)
+    sn_pool_alloc = alloc_pages;
+#endif
+#if defined(PICO_BUILD) && !defined(SN_SMALL)
     sn_gsu_async = 1;   // a Super FX runs on core 1
     // GSU runs ahead on core 1 when it can; core 0 waits for it within limits (gsu_catch_up)
 #ifdef GPIO_PIN_PSRAM_CS
@@ -307,11 +336,13 @@ bool SNESPico::loadRom(const Io::File &file) {
 #endif
     if (!s_gsu_lock) s_gsu_lock = spin_lock_init((uint) spin_lock_claim_unused(true));
 #endif
-    if (!rom || sn_load(rom, file.getLength()) < 0) {
-        printf("SNESPico::loadRom: invalid rom\r\n");
+    const int ret = rom ? sn_load(rom, file.getLength()) : -1;
+    if (ret < 0) {
+        m_error = ret == -2 ? "THIS GAME'S CHIP NEEDS AN RP2350" : ret == -3 ? "NOT ENOUGH MEMORY FOR THIS GAME" : "";
+        printf("SNESPico::loadRom: could not load the rom (%i) %s\r\n", ret, m_error.c_str());
         return false;
     }
-#ifdef PICO_BUILD
+#if defined(PICO_BUILD) && !defined(SN_SMALL)
     if (sn.superfx) st7789_idle = lcd_idle;
     sn_gsu_catch_up = sn.superfx ? gsu_catch_up : nullptr;
 #ifdef RETROPICO_SNES_STATS
@@ -364,7 +395,20 @@ bool in_ram(SNESPico::loop)() {
     if (buttons & Input::Button::START) pad |= SN_START;
     sn_set_pad(0, pad);
 
+#ifdef SN_SMALL
+    if (sn_mem_full) {
+        // the game filled more memory than there is here: it can't go on, and its state is worthless
+        printf("SNESPico: out of memory pages\r\n");
+#ifdef PICO_BUILD
+        core1_stop();
+#endif
+        getOverlay()->getInfoBox()->show("NOT ENOUGH MEMORY FOR THIS GAME", 1000 * 4, this);
+        return false;
+    }
+    s_audio_wait_us = 0;
+#else
     s_audio_frames = 0;
+#endif
 #ifdef PICO_BUILD
     // auto frameskip: skip the next render only once emulation has fallen more than half a frame
     // behind real time; frames faster than real time pay the lag back first (the audio buffer
@@ -389,12 +433,20 @@ bool in_ram(SNESPico::loop)() {
     //   while the lag stays above 1.5 frames. Skipping every other frame at most was not always
     //   enough: the audio queue (~50 ms) then drained and the output crackled.
     static int skips;
+#ifdef SN_SMALL
+    constexpr bool gsu_late = false;
+#else
     const bool gsu_late = sn.superfx && gsu.g && (int32_t) (gsu_cpu_clk - gsu.clk) > 178000;
+#endif
     const bool late = skips ? lag_us > frame_us * 3 / 2 : lag_us > frame_us / 2;
     // a lagging Super FX: skip every other picture at most (core 1 then has a frame for it alone);
     // lagging emulation (audio): up to 3 in a row
     sn.skip_render = frameskip() && ((gsu_late && skips < 1) || (late && skips < 3));
     skips = sn.skip_render ? skips + 1 : 0;
+#ifdef SN_SMALL
+    sn_run_frame();
+    if (s_audio_wait_us > 1000) lag_us = 0;     // the output was full: ahead of the audio
+#else
     const uint32_t e0 = time_us_32();
     // time for Super FX waits: up to real time plus 4 ms (the audio queue holds ~70 ms), less any lag
     s_frame_t = e0;
@@ -405,6 +457,7 @@ bool in_ram(SNESPico::loop)() {
     s_core0_us += ((int32_t) (emu - s_frame_wait_us) - s_core0_us) / 8;
     if (s_core0_us > frame_us) s_core0_us = frame_us;
     s_frame_wait_us = 0;
+#endif
     if (!sn.skip_render) frameDrawn();      // pictures drawn (fps: frames emulated)
 #else
     sn_run_frame();
@@ -415,8 +468,9 @@ bool in_ram(SNESPico::loop)() {
 
     // paces the emulation on the audio output (blocks while the output buffers are full)
     // battery save: written a few seconds after the game changed it (not only when quitting)
-    if (s_save_watch.poll(sn.sram, sn.sram_size)) save_sram(m_sramPath);
+    if (s_save_watch.poll(sn.sram, sn.sram_size)) s_save_watch.done(save_sram(m_sramPath));
 
+#ifndef SN_SMALL
     if (s_audio_frames) {
 #ifdef PICO_BUILD
         if (sn.superfx) {
@@ -437,7 +491,8 @@ bool in_ram(SNESPico::loop)() {
         getAudio()->play(s_audio, s_audio_frames);
 #endif
     }
-#if defined(PICO_BUILD) && defined(RETROPICO_SNES_STATS)
+#endif
+#if defined(PICO_BUILD) && defined(RETROPICO_SNES_STATS) && !defined(SN_SMALL)
     if (sn.superfx) {
         static int frames, drawn;
         drawn += !sn.skip_render;
@@ -483,6 +538,9 @@ void SNESPico::close() {
 #ifdef PICO_BUILD
     core1_stop();   // every queued line drawn: the state is complete
     io_flash_set_core1_pause(nullptr, nullptr);
+#endif
+#ifdef SN_SMALL
+    if (sn_mem_full) return;    // keep the last good saves
 #endif
     save_sram(m_sramPath);
     save_state(m_savePath);

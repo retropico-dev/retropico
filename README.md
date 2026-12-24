@@ -34,7 +34,7 @@ Each system is its own emulator, written for the RP2040 / RP2350 and kept in its
 | PC Engine / TurboGrafx-16 | [pcepico](https://github.com/retropico-dev/retropico-pce) | ✓ | ✓ | HuCard |
 | Neo Geo Pocket / Color | [ngppico](https://github.com/retropico-dev/retropico-ngp) | ✓ | ✓ | needs the BIOS |
 | Atari Lynx | [lynxpico](https://github.com/retropico-dev/retropico-lynx) | ✓ | ✓ | needs the boot ROM |
-| Super Nintendo | [snespico](https://github.com/retropico-dev/retropico-snes) | | ✓ | Super FX, DSP-1, S-RTC, ... |
+| Super Nintendo | [snespico](https://github.com/retropico-dev/retropico-snes) | some games | ✓ | Super FX, DSP-1, S-RTC, ... On the RP2040: games that fit in its memory (Super Mario World, Zelda: A Link to the Past, Donkey Kong Country...), no Super FX / S-DD1. Not tried on a board yet |
 | Arcade: Capcom CPS1 / CPS1.5 | [cpspico](https://github.com/retropico-dev/retropico-cps1) | | ✓ | standalone core, `.cps` packs, see [Arcade](#arcade) |
 | Arcade: Capcom CPS2 | [cpspico](https://github.com/retropico-dev/retropico-cps1) | | ✓ | standalone core `cp2.bin`, `.cp2` packs; needs 8 MB of PSRAM, see [Arcade](#arcade). Street Fighter Alpha at full speed, most games not tried on a board yet |
 | Arcade: Toki (TAD 1989) | [tokipico](https://github.com/retropico-dev/retropico-toki) | | ✓ | standalone core, `.tok` pack, see [Arcade](#arcade) |
@@ -65,7 +65,8 @@ linked at its own flash offset. Only one of them runs at a time; switching is a 
 240x204 with SCREEN = TALL in the in-game menu (less black, but everything is a third taller).
 
 **Battery**: on boards that can read the battery voltage (see the pinout table), the UI header and the
-in-game menu show its level, in 6 squares (LiPo voltages: about 4.03 V and more is full, under 3.5 V is empty).
+in-game menu show its level, in 6 squares (LiPo voltages: about 4.07 V and more is full, under 3.55 V is empty).
+The debug log has the same level in percent; it adds "usb" over 4.25 V, which is the USB supply, not the battery.
 
 **Saves** (`sd:/saves/<system>/`): the battery save (`.srm`, the game's own save) and a save state of the
 last session (`.sav`). The battery save is also written while playing, a few seconds after the game saved,
@@ -104,7 +105,7 @@ to link. The FatFs offset is passed to libpico2d (`PICO2D_FLASH_OFFSET_FATFS`) b
 | `0x0b0000` | 192 KB | Game Boy core | `0x170000` |
 | `0x0e0000` | 192 KB | Master System / Game Gear core | `0x1f0000` |
 | `0x110000` | 384 KB | Mega Drive core | `0x270000` |
-| `0x170000` | 384 KB | SNES core (RP2350 only) | `0x370000` |
+| `0x170000` | 384 KB | SNES core | `0x370000` |
 | `0x1d0000` | 224 KB | PC Engine core | `0x470000` |
 | `0x208000` | 256 KB | Neo Geo Pocket core | `0x4f0000` |
 | `0x248000` | 192 KB | Lynx core | `0x570000` |

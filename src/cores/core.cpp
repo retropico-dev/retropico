@@ -219,12 +219,12 @@ bool Core::gameMenu() {
             } else if (index == Quit) {
                 quit = done = true;
             } else if (index == SaveState && p_save_state) {
-                p_save_state(getStatePath(slot));
-                status = "STATE SAVED";
+                status = p_save_state(getStatePath(slot)) ? "STATE SAVED" : "COULD NOT SAVE THE STATE";
             } else if (index == LoadState && p_load_state) {
                 if (Io::fileExists(getStatePath(slot))) {
-                    p_load_state(getStatePath(slot));
-                    done = true;    // back to the game, from the loaded state
+                    // back to the game, from the loaded state
+                    if (p_load_state(getStatePath(slot))) done = true;
+                    else status = "COULD NOT LOAD THE STATE";
                 } else {
                     status = "NO STATE IN THIS SLOT";
                 }

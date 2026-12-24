@@ -26,11 +26,9 @@ if (NOT PLATFORM_LINUX)
 
     set(RETROPICO_APPS_UF2 ${CMAKE_BINARY_DIR}/src/cores/mdpico/${CMAKE_PROJECT_NAME}-md.uf2)
     set(RETROPICO_APPS_DEPS ${CMAKE_PROJECT_NAME}-md)
-    if (RETROPICO_SNES)
-        list(APPEND RETROPICO_APPS_UF2 ${CMAKE_BINARY_DIR}/src/cores/snespico/${CMAKE_PROJECT_NAME}-snes.uf2)
-        list(APPEND RETROPICO_APPS_DEPS ${CMAKE_PROJECT_NAME}-snes)
-    endif ()
-    # in flash order: the PCE slot follows the SNES one
+    # in flash order
+    list(APPEND RETROPICO_APPS_UF2 ${CMAKE_BINARY_DIR}/src/cores/snespico/${CMAKE_PROJECT_NAME}-snes.uf2)
+    list(APPEND RETROPICO_APPS_DEPS ${CMAKE_PROJECT_NAME}-snes)
     list(APPEND RETROPICO_APPS_UF2 ${CMAKE_BINARY_DIR}/src/cores/pcepico/${CMAKE_PROJECT_NAME}-pce.uf2)
     list(APPEND RETROPICO_APPS_DEPS ${CMAKE_PROJECT_NAME}-pce)
     list(APPEND RETROPICO_APPS_UF2 ${CMAKE_BINARY_DIR}/src/cores/ngppico/${CMAKE_PROJECT_NAME}-ngp.uf2)

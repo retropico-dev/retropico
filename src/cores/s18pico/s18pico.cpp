@@ -320,45 +320,12 @@ S18Pico::S18Pico(const Display::Settings &displaySettings) : Core(displaySetting
 }
 
 // ---- save states: streamed block by block from/to the file ----
-struct StateFile {
-    const Io::File *file;
-    uint32_t offset;
-};
+static bool save_state(const std::string &path) { return saveStateFile("S18Pico", path, s18_state_save); }
 
-static int state_write(void *ctx, const void *data, uint32_t len) {
-    auto *s = static_cast<StateFile *>(ctx);
-    if (s->file->write(s->offset, len, static_cast<const char *>(data)) != (int32_t) len) return -1;
-    s->offset += len;
-    return 0;
-}
-
-static int state_read(void *ctx, void *data, uint32_t len) {
-    auto *s = static_cast<StateFile *>(ctx);
-    if (s->file->read(s->offset, len, static_cast<char *>(data)) != (int32_t) len) return -1;
-    s->offset += len;
-    return 0;
-}
-
-static void save_state(const std::string &path) {
-    const Io::File file(path, Io::File::OpenMode::Write);
-    if (!file.isOpen()) {
-        printf("S18Pico: could not open %s for writing\r\n", path.c_str());
-        return;
-    }
-    StateFile s{&file, 0};
-    const int ret = s18_state_save(state_write, &s);
-    printf("S18Pico: %s %s (%lu bytes)\r\n", ret ? "could not save state" : "state saved to",
-           path.c_str(), (unsigned long) s.offset);
-}
-
-static void load_state(const std::string &path) {
-    const Io::File file(path);
-    if (!file.isOpen()) return;     // no state yet
-    StateFile s{&file, 0};
-    const int ret = s18_state_load(state_read, &s);
-    printf("S18Pico: %s %s\r\n", ret == 0 ? "state loaded from" : "ignoring state (other game/version):",
-           path.c_str());
-    if (ret) s18_reset();
+static bool load_state(const std::string &path) {
+    const int ret = loadStateFile("S18Pico", path, s18_state_load);
+    if (ret < 0) s18_reset();
+    return ret == 0;
 }
 
 // ---- battery-backed work RAM: settings, high scores (.srm: raw bytes). It is the game's whole work

@@ -88,11 +88,8 @@ add_subdirectory(src/cores/ngppico)
 # retropico-lynx (lynxpico core)
 add_subdirectory(src/cores/lynxpico)
 
-# retropico-snes (snespico core, RP2350 / Linux: too slow and too big for the RP2040)
-if (PLATFORM_LINUX OR NOT PICO_PLATFORM STREQUAL "rp2040")
-    set(RETROPICO_SNES ON)
-    add_subdirectory(src/cores/snespico)
-endif ()
+# retropico-snes (snespico core; RP2040: its small build, for the games that fit in the memory there)
+add_subdirectory(src/cores/snespico)
 
 # arcade cores (RP2350 / Linux: they need 520 KB of RAM). Standalone: not in retropico.uf2. Each one is
 # exported as <build>/sdcard/cores/<ext>.bin, the extension of its game packs: copy them to sd:/cores.
@@ -133,10 +130,7 @@ elseif (PICO_USE_BOOTLOADER)
     # release package (build/release/retropico-<version>-<chip>-<board>-<display>[.zip]): the uf2 and
     # the SD card folders (roms/, saves/, bios/, and cores/ with the arcade cores)
     if (NOT PLATFORM_LINUX)
-        set(_systems nes gb sms gg md pce ngp lynx)
-        if (RETROPICO_SNES)
-            list(APPEND _systems snes)
-        endif ()
+        set(_systems nes gb sms gg md snes pce ngp lynx)
         if (RETROPICO_ARCADE)
             list(APPEND _systems arcade)
         endif ()

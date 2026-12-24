@@ -134,7 +134,8 @@ void Ui::onUpdate(Time delta) {
 
     // no button for 2 s: erase the flash's free space, a block at a time (~0.3 s each), so the next
     // rom copy only has to program it. A button press stops it at once.
-    if (buttons) m_idle_clock.restart();
+    // (the raw state: getButtons() is DELAY between two repeats, even with nothing pressed)
+    if (p_platform->getInput()->getRawButtons()) m_idle_clock.restart();
     else if (m_idle_clock.getElapsedTime().asSeconds() > 2) Io::flashIdleErase();
     if (buttons != Input::Button::DELAY) {
         bool changed = (m_buttons_old ^ buttons) != 0;

@@ -15,6 +15,7 @@
 
 #include "platform.h"
 #include "tokipico.h"
+#include "retropico_save.h"
 #include "retropico_osd.h"
 
 extern "C" {
@@ -137,44 +138,12 @@ TOKIPico::TOKIPico(const Display::Settings &displaySettings) : Core(displaySetti
 }
 
 // ---- save states: streamed block by block from/to the file ----
-struct StateFile {
-    const Io::File *file;
-    uint32_t offset;
-};
+static bool save_state(const std::string &path) { return saveStateFile("TOKIPico", path, toki_state_save); }
 
-static int state_write(void *ctx, const void *data, uint32_t len) {
-    auto *s = static_cast<StateFile *>(ctx);
-    if (s->file->write(s->offset, len, static_cast<const char *>(data)) != (int32_t) len) return -1;
-    s->offset += len;
-    return 0;
-}
-
-static int state_read(void *ctx, void *data, uint32_t len) {
-    auto *s = static_cast<StateFile *>(ctx);
-    if (s->file->read(s->offset, len, static_cast<char *>(data)) != (int32_t) len) return -1;
-    s->offset += len;
-    return 0;
-}
-
-static void save_state(const std::string &path) {
-    const Io::File file(path, Io::File::OpenMode::Write);
-    if (!file.isOpen()) {
-        printf("TOKIPico: could not open %s for writing\r\n", path.c_str());
-        return;
-    }
-    StateFile s{&file, 0};
-    const int ret = toki_state_save(state_write, &s);
-    printf("TOKIPico: %s %s (%lu bytes)\r\n", ret ? "could not save state" : "state saved to",
-           path.c_str(), (unsigned long) s.offset);
-}
-
-static void load_state(const std::string &path) {
-    const Io::File file(path);
-    if (!file.isOpen()) return;     // no state yet
-    StateFile s{&file, 0};
-    const int ret = toki_state_load(state_read, &s);
-    printf("TOKIPico: %s %s\r\n", ret == 0 ? "state loaded from" : "ignoring state (other version):", path.c_str());
-    if (ret) toki_reset();
+static bool load_state(const std::string &path) {
+    const int ret = loadStateFile("TOKIPico", path, toki_state_load);
+    if (ret < 0) toki_reset();
+    return ret == 0;
 }
 
 bool TOKIPico::loadRom(const Io::File &file) {

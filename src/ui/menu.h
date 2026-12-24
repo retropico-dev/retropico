@@ -26,7 +26,7 @@ namespace retropico {
 
         p2d::Bitmap *getSettingsIcon() { return p_settings_icon; }
 
-        // menu line <-> core type (the RP2040 has no SNES and ARCADE lines)
+        // menu line <-> core type (the RP2040 has no ARCADE line)
         static Core::Type coreForLine(int line);
 
         static uint8_t lineForCore(int core);

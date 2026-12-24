@@ -25,12 +25,18 @@ namespace retropico {
         // once per frame: true when the data should be written now
         bool poll(const void *data, uint32_t size);
 
+        // after the write poll() asked for: a failed one is tried again at the next checks (3 times in
+        // all, until the data changes again: each try can stall the game if the card is gone)
+        void done(bool ok);
+
     private:
         static uint32_t hash(const void *data, uint32_t size);
 
         uint32_t m_saved = 0;
         uint32_t m_last = 0;
         uint32_t m_frames = 0;
+        uint32_t m_failed = 0;
+        uint32_t m_tries = 0;
     };
 
     // A big battery save (the Neo Geo's 64 KB), written a block at a time between the frames of the running game: only
@@ -67,6 +73,16 @@ namespace retropico {
         uint32_t m_block = 0, m_written = 0;
         bool m_active = false, m_ok = true;
     };
+
+    // save states. The core's functions stream them through these callbacks. A state is written to a
+    // temporary file first, which then takes its place: a failed save or a power cut keeps the last one.
+    typedef int (*StateWrite)(void *ctx, const void *data, uint32_t len);
+    typedef int (*StateRead)(void *ctx, void *data, uint32_t len);
+
+    bool saveStateFile(const char *core, const std::string &path, int (*save)(StateWrite, void *));
+
+    // 0: loaded, 1: no such file, or the core's error (-1: a state of another game or version, -2: damaged)
+    int loadStateFile(const char *core, const std::string &path, int (*load)(StateRead, void *));
 
     // writes a save file. An existing file of the same size is rewritten in place (no truncation
     // first): a power cut during the write leaves the old or the new data, never an empty file.

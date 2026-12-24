@@ -1,5 +1,5 @@
 //
-// snespico (Super Nintendo) core for retropico (RP2350 and Linux only)
+// snespico (Super Nintendo) core for retropico (RP2040: small build of the core, see snespico.cpp)
 //
 
 #ifndef RETROPICO_SNESPICO_H
